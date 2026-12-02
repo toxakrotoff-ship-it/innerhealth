@@ -98,13 +98,36 @@ describe('admin brand propagation', () => {
     const otherBrand = brand === 'inner' ? 'sprint-power' : 'inner'
     const { default: proxy } = await import('./proxy')
     const response = await proxy(new Request(`https://sprintpower.ru/manage/${brand}/catalog?tab=products`, {
-      headers: { 'x-brand': otherBrand, cookie: `ih_admin_brand=${otherBrand}`, 'x-request-id': 'preserved' },
+      headers: { 'x-brand': otherBrand, 'x-admin-url-brand': otherBrand, cookie: `ih_admin_brand=${otherBrand}`, 'x-request-id': 'preserved' },
     }) as never)
 
     expect(response?.headers.get('x-middleware-rewrite')).toBe('https://sprintpower.ru/admin/catalog?tab=products')
     expect(response?.headers.get('x-middleware-request-x-brand')).toBe(brand)
+    expect(response?.headers.get('x-middleware-request-x-admin-url-brand')).toBe(brand)
     expect(response?.headers.get('x-middleware-request-x-request-id')).toBe('preserved')
     expect(response?.cookies.get('ih_admin_brand')?.value).toBe(brand)
+  })
+
+  it.each([
+    ['admin', 'inner'], ['admin', 'sprint-power'], ['manage', 'inner'], ['manage', 'sprint-power'],
+  ])('preserves the URL brand through both rewrite passes at /%s/%s', async (prefix, brand) => {
+    vi.stubEnv('ADMIN_SECRET_PATH', prefix)
+    const { default: proxy } = await import('./proxy')
+    const otherBrand = brand === 'inner' ? 'sprint-power' : 'inner'
+    const forwarded = new Headers({ cookie: `ih_admin_brand=${otherBrand}`, 'x-brand': otherBrand })
+    function applyOverrides(response: Response) {
+      for (const name of (response.headers.get('x-middleware-override-headers') ?? '').split(',')) {
+        if (!name.trim()) continue
+        const value = response.headers.get(`x-middleware-request-${name.trim()}`)
+        if (value !== null) forwarded.set(name.trim(), value)
+      }
+    }
+    const scoped = await proxy(new Request(`https://innerhealth.ru/${prefix}/${brand}/integrations/onec`, { headers: forwarded }) as never)
+    applyOverrides(scoped!)
+    const canonical = await proxy(new Request('https://innerhealth.ru/admin/integrations/onec', { headers: forwarded }) as never)
+    applyOverrides(canonical!)
+    expect(forwarded.get('x-brand')).toBe(brand)
+    expect(forwarded.get('x-admin-url-brand')).toBe(brand)
   })
 
   it.each(['/manage', '/manage/catalog', '/api/admin/products'])('retains switched brand on unscoped navigation/API at %s', async (path) => {

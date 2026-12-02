@@ -29,6 +29,20 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('CRM order navigation', () => {
+  it('shows and filters paid orders requiring stock reconciliation', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify([...rows, {
+      ...rows[1], id: 'review-order', orderNumber: 354, status: 'payment_review', yookassaPaymentId: 'payment-for-review',
+      shippingInfo: { fullName: 'Нужна сверка', deliveryMethod: 'cdek_door' },
+    }])))
+    render(<OrdersPage />)
+    await screen.findByText('Найдено заказов: 3 из 3')
+    fireEvent.change(screen.getByLabelText('Статус'), { target: { value: 'payment_review' } })
+    expect(screen.getByText('Найдено заказов: 1 из 3')).toBeVisible()
+    expect(screen.getAllByText('Оплата получена — требуется проверка', { selector: 'span' })).toHaveLength(2)
+    expect(screen.queryByText('Покупатель СДЭК')).not.toBeInTheDocument()
+    expect(screen.queryByText('Покупатель OZON')).not.toBeInTheDocument()
+  })
+
   it('searches by the Ozon order and posting numbers while orders remain collapsed', async () => {
     render(<OrdersPage />)
     await screen.findByText('Найдено заказов: 2 из 2')

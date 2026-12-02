@@ -832,6 +832,9 @@ export async function sendCustomerOrderPaidEmail(
   const orderLabel = formatOrderLabel(payload)
   const storefront = labelForBrandEmail(payload.brandId)
   const delivery = orderDeliveryEmailDetails(payload)
+  const ozonTrackingInstructions = delivery.isOzon
+    ? 'Отслеживайте доставку в разделе «Заказы» личного кабинета Ozon — на сайте или в приложении. Войдите в Ozon по номеру телефона, указанному при оформлении заказа на нашем сайте.'
+    : ''
   const orderSummary = items
     .map(
       (i) =>
@@ -849,7 +852,7 @@ export async function sendCustomerOrderPaidEmail(
     ? `\n\nТрек-номер СДЭК: ${cdekTrackNumber.trim()}`
     : ''
   const text =
-    `${storefront}\n\n${username}, ваш заказ оплачен.\n\nЗаказ: ${orderLabel}\n\n${delivery.text}Состав заказа:\n${orderSummary}${promoTextSection}\n\nДоставка: ${formatRub(shippingCost)}\nИтого: ${formatRub(total)}${trackLine}\n\n* Данное письмо создано автоматически, отвечать на него не требуется.`
+    `${storefront}\n\n${username}, ваш заказ оплачен.\n\nЗаказ: ${orderLabel}\n\n${delivery.text}${ozonTrackingInstructions ? `${ozonTrackingInstructions}\n\n` : ''}Состав заказа:\n${orderSummary}${promoTextSection}\n\nДоставка: ${formatRub(shippingCost)}\nИтого: ${formatRub(total)}${trackLine}\n\n* Данное письмо создано автоматически, отвечать на него не требуется.`
 
   const htmlItems = items
     .map(
@@ -893,6 +896,7 @@ export async function sendCustomerOrderPaidEmail(
           <tr>
             <td style="padding:32px;">
               ${delivery.html}
+              ${ozonTrackingInstructions ? `<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(ozonTrackingInstructions)}</p>` : ''}
               <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#374151;"><strong>${escapeHtml(username)}</strong>, ваш заказ оплачен.</p>
               <p style="margin:0 0 16px;font-size:14px;color:#4b5563;"><strong>Заказ:</strong> ${escapeHtml(orderLabel)}</p>
               <p style="margin:0 0 12px;font-size:14px;font-weight:600;color:#111827;">Состав заказа:</p>

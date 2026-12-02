@@ -363,7 +363,7 @@ export async function notifyMaxPaymentError(payload: {
   orderId: string;
   total?: number;
   errorMessage: string;
-  context: 'create' | 'webhook' | 'cron-poll';
+  context: 'create' | 'webhook' | 'cron-poll' | 'reconciliation';
   brandId?: BrandId;
 }): Promise<void> {
   const contextLabel =
@@ -375,8 +375,8 @@ export async function notifyMaxPaymentError(payload: {
   const totalLine =
     payload.total !== undefined ? `Сумма: ${payload.total.toFixed(0)} ₽. ` : '';
   const text = [
-    '⚠️ **Ошибка ЮKassa**',
-    `Не удалось связаться с платёжной системой (${escapeHtml(contextLabel)}).`,
+    payload.context === 'reconciliation' ? '⚠️ **Оплата получена — требуется сверка заказа**' : '⚠️ **Ошибка ЮKassa**',
+    payload.context === 'reconciliation' ? 'Оплата подтверждена, автоматическая отгрузка остановлена.' : `Не удалось связаться с платёжной системой (${escapeHtml(contextLabel)}).`,
     '',
     `Заказ: ${escapeHtml(payload.orderId)}. ${totalLine}Ошибка: ${escapeHtml(payload.errorMessage.slice(0, 300))}`,
   ].join('\n');

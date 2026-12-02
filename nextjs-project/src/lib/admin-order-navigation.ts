@@ -7,6 +7,16 @@ export interface AdminOzonShipmentSummary {
   error: string | null
 }
 
+export interface AdminYcpSummary {
+  externalOrderId: string | null
+  externalOrderNumber: number | null
+  state: string
+  paymentMethod: string | null
+  refundRequired: boolean
+  trackingUrl: string | null
+  barcodeUrl: string | null
+}
+
 export const ozonShipmentStatusLabels: Record<string, string> = {
   pending: 'Ожидает создания', created: 'Создано, требуется подтверждение готовности', forming: 'Подтверждается',
   forming_failed: 'Ошибка подтверждения', ready_for_shipping: 'Готово к отгрузке', on_way: 'В пути',
@@ -17,6 +27,7 @@ export interface SearchableAdminOrder {
   id: string
   orderNumber?: number | null
   ozonShipment?: AdminOzonShipmentSummary | null
+  ycpCheckout?: AdminYcpSummary | null
   cdekTrackNumber?: string | null
   cdekOrderUuid?: string | null
   cdekOrderError?: string | null
@@ -29,7 +40,7 @@ export interface SearchableAdminOrder {
   } | null
 }
 
-export type AdminDeliveryFilter = 'all' | 'ozon' | 'cdek' | 'pickup'
+export type AdminDeliveryFilter = 'all' | 'ozon' | 'cdek' | 'pickup' | 'ycp'
 
 function normalizeIdentifier(value: string): string {
   return value.toLowerCase().replace(/[\s\-‐‑‒–—−]+/g, '')
@@ -46,6 +57,7 @@ export function matchesOrderSearch(order: SearchableAdminOrder, rawTerm: string)
     || order.shippingInfo?.fullName?.toLowerCase().includes(lower)) return true
   const normalized = normalizeIdentifier(term)
   if (normalized && [order.ozonShipment?.orderNumber, order.ozonShipment?.postingNumber,
+    order.ycpCheckout?.externalOrderId, order.ycpCheckout?.externalOrderNumber?.toString(),
     order.cdekTrackNumber, order.cdekOrderUuid, order.yookassaPaymentId]
     .some(value => value && normalizeIdentifier(value).includes(normalized))) return true
   // A carrier code containing letters must not match an unrelated phone by its digits.
@@ -61,4 +73,5 @@ export function matchesDeliveryFilter(order: SearchableAdminOrder, filter: Admin
   return filter === 'all' || (filter === 'ozon' && method === 'ozon_pvz')
     || (filter === 'cdek' && (method === 'cdek_pvz' || method === 'cdek_door'))
     || (filter === 'pickup' && method === 'pickup')
+    || (filter === 'ycp' && Boolean(method?.startsWith('ycp_')))
 }

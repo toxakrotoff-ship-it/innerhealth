@@ -15,11 +15,15 @@ export interface OrderDeliveryNotifyPayload {
 export function getOrderDeliveryTitle(method?: string | null): string | null {
   if (method === 'ozon_pvz') return 'OZON Доставка'
   if (method === 'cdek_pvz' || method === 'cdek_door') return 'СДЭК'
+  if (method?.startsWith('ycp_')) return 'Яндекс — доставка через YCP'
   return method === 'pickup' ? 'Самовывоз' : null
 }
 
 /** Plain text values; each messenger escapes them for its own markup format. */
 export function getOrderDeliveryDetails(payload: OrderDeliveryNotifyPayload): string[] {
+  if (payload.deliveryMethod?.startsWith('ycp_')) {
+    return ['Доставкой управляет Яндекс', payload.shipping?.address ? `Адрес / ПВЗ: ${payload.shipping.address}` : ''].filter(Boolean)
+  }
   if (payload.deliveryMethod === 'ozon_pvz') {
     const shipment = payload.ozonShipment
     return [

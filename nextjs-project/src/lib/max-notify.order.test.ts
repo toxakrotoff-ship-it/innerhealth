@@ -48,6 +48,19 @@ describe('notifyMaxOrder', () => {
     sendMessageToUser.mockResolvedValue({ message: { body: { mid: '1' } } })
   })
 
+  it('tells staff that a reviewed payment was confirmed and includes the amount and provider reference', async () => {
+    vi.mocked(settingsService.getMaxBotSettings).mockResolvedValue({ token: 'token' } as never)
+    vi.mocked(userService.getAdminMaxUserIds).mockResolvedValue(['101'])
+    const notify = await import('@/lib/max-notify')
+    await notify.notifyMaxPaymentError({ orderId: 'review-order', total: 260, context: 'reconciliation', errorMessage: 'ЮKassa confirmed-payment-reference', brandId: 'inner' })
+    expect(sendMessageToUser).toHaveBeenCalledOnce()
+    const message = String(sendMessageToUser.mock.calls[0][1])
+    expect(message).toContain('Оплата подтверждена, автоматическая отгрузка остановлена.')
+    expect(message).toContain('Сумма: 260 ₽')
+    expect(message).toContain('confirmed-payment-reference')
+    expect(message).not.toContain('Не удалось связаться')
+  })
+
   it('sends full order details only to admins and a short message to the partner', async () => {
     vi.mocked(settingsService.getMaxBotSettings).mockResolvedValue({ token: 'token' } as never)
     vi.mocked(userService.getAdminMaxUserIds).mockResolvedValue(['101', '102'])

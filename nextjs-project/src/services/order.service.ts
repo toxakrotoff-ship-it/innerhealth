@@ -1,5 +1,5 @@
 import 'server-only';
-import type { AdminOzonShipmentSummary } from '@/lib/admin-order-navigation';
+import type { AdminOzonShipmentSummary, AdminYcpSummary } from '@/lib/admin-order-navigation';
 import type { Prisma } from '@prisma/client';
 import type { OzonCheckoutPosting, OzonCreateOrderRequest } from '@/lib/ozon-delivery/types';
 import { OzonCheckoutError, ozonCartFingerprint } from '@/lib/ozon-delivery/parcel';
@@ -31,6 +31,7 @@ const orderAdminInclude = {
   promoCode: true,
   shippingInfo: true,
   ozonShipment: { select: { orderNumber: true, postingNumber: true, status: true, error: true } },
+  ycpCheckout: { select: { externalOrderId: true, externalOrderNumber: true, state: true, paymentMethod: true, refundRequired: true, trackingUrl: true, barcodeUrl: true } },
 } as const;
 
 interface ReservedOrderItem {
@@ -201,6 +202,7 @@ export async function findOrderForCdekShipment(orderId: string) {
 
 export interface AdminOrderDto {
   ozonShipment: AdminOzonShipmentSummary | null;
+  ycpCheckout: AdminYcpSummary | null;
   id: string;
   orderNumber: number | null;
   total: number;
@@ -266,6 +268,7 @@ function mapOrderToAdminDto(
 
   return {
     id: order.id,
+    ycpCheckout: order.ycpCheckout ?? null,
     ozonShipment: order.ozonShipment ? {
       orderNumber: order.ozonShipment.orderNumber, postingNumber: order.ozonShipment.postingNumber,
       status: order.ozonShipment.status, error: order.ozonShipment.error,
@@ -641,6 +644,21 @@ export async function cancelPendingOrderAndRestoreStock(orderId: string) {
       };
     }
 
+    // Claim the cancellation before returning stock. Concurrent callbacks must
+    // recheck the persisted status after waiting for this row's update lock.
+    const claimed = await tx.order.updateMany({
+      where: { id: orderId, status: 'pending' },
+      data: { status: 'canceled' },
+    });
+    if (claimed.count === 0) {
+      const current = await tx.order.findUnique({
+        where: { id: orderId },
+        select: { status: true },
+      });
+      if (!current) return { found: false, changed: false, previousStatus: 'unknown', status: 'unknown' };
+      return { found: true, changed: false, previousStatus: current.status, status: current.status };
+    }
+
     await restoreStockForOrderItems(
       tx,
       order.items.map((item) => ({
@@ -651,11 +669,6 @@ export async function cancelPendingOrderAndRestoreStock(orderId: string) {
         isPreorderEnabled: item.product.isPreorderEnabled,
       }))
     );
-
-    await tx.order.update({
-      where: { id: orderId },
-      data: { status: 'canceled' },
-    });
 
     return {
       found: true,

@@ -7,6 +7,8 @@ import { matchesOrderSearch, matchesDeliveryFilter, type AdminDeliveryFilter, ty
 import { OrderIdentifiers } from '@/components/admin/order-identifiers';
 import { getOrderStatusPresentation } from '@/lib/order-status-presentation';
 import { OzonShipmentPanel } from '@/components/admin/ozon-shipment-panel';
+import { YcpOrderPanel } from '@/components/admin/ycp-order-panel';
+import type { AdminYcpSummary } from '@/lib/admin-order-navigation';
 import type { PromoOrderTotalsResult } from '@/lib/promo-order-totals';
 import {
   OrderFinancialBreakdownPanel,
@@ -45,6 +47,7 @@ interface PromoCodeInfo {
 
 interface Order {
   ozonShipment?: AdminOzonShipmentSummary | null;
+  ycpCheckout?: AdminYcpSummary | null;
   id: string;
   orderNumber?: number | null;
   userId: string | null;
@@ -101,6 +104,7 @@ export default function AdminOrdersPage() {
   const [yookassaBulkDays, setYookassaBulkDays] = useState(7);
   const [mode, setMode] = useState<'active' | 'trash'>('active');
   const [deliveryFilter, setDeliveryFilter] = useState<AdminDeliveryFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'payment_review'>('all');
   const [trashActionLoading, setTrashActionLoading] = useState<string | null>(null);
   const [cleanupLoading, setCleanupLoading] = useState(false);
 
@@ -346,7 +350,8 @@ export default function AdminOrdersPage() {
     }
   }
 
-  const filteredOrders = orders.filter((order) => matchesOrderSearch(order, searchTerm) && matchesDeliveryFilter(order, deliveryFilter));
+  const filteredOrders = orders.filter((order) => matchesOrderSearch(order, searchTerm) && matchesDeliveryFilter(order, deliveryFilter)
+    && (statusFilter === 'all' || order.status === statusFilter));
 
   const getCdekTrackingLink = (trackNumber?: string | null) =>
     trackNumber
@@ -411,6 +416,7 @@ export default function AdminOrdersPage() {
           </p>
         )}
         {order.shippingInfo?.deliveryMethod === 'ozon_pvz' ? <OzonShipmentPanel orderId={order.id} paid={order.status === 'paid'} onShipmentChange={handleOzonShipmentChange} /> : null}
+        {order.ycpCheckout && <YcpOrderPanel orderId={order.id} />}
         {(order.shippingInfo?.deliveryMethod === 'cdek_pvz' || order.shippingInfo?.deliveryMethod === 'cdek_door') && (
           <div className="mt-4 pt-3 border-t border-gray-200">
             <h3 className="text-sm font-semibold text-gray-700 mb-2">СДЭК</h3>
@@ -544,11 +550,19 @@ export default function AdminOrdersPage() {
             />
           </div>
           <div>
+            <label htmlFor="status-filter" className="block text-xs font-medium text-gray-500 mb-1">Статус</label>
+            <select id="status-filter" className="form-input text-sm" value={statusFilter}
+              onChange={event => setStatusFilter(event.target.value as 'all' | 'payment_review')}>
+              <option value="all">Все статусы</option>
+              <option value="payment_review">Оплата получена — требуется проверка</option>
+            </select>
+          </div>
+          <div>
             <label htmlFor="delivery-filter" className="block text-xs font-medium text-gray-500 mb-1">Доставка</label>
             <select id="delivery-filter" className="form-input text-sm" value={deliveryFilter}
               onChange={event => setDeliveryFilter(event.target.value as AdminDeliveryFilter)}>
               <option value="all">Все способы</option><option value="ozon">OZON</option>
-              <option value="cdek">СДЭК</option><option value="pickup">Самовывоз</option>
+              <option value="cdek">СДЭК</option><option value="pickup">Самовывоз</option><option value="ycp">Яндекс</option>
             </select>
           </div>
           {mode === 'active' ? (
@@ -604,8 +618,8 @@ export default function AdminOrdersPage() {
         {filteredOrders.length === 0 ? (
           <div className="card p-8 text-center text-gray-500">
             <p>Нет заказов по выбранным условиям</p>
-            {searchTerm || deliveryFilter !== 'all' ? <button type="button" className="mt-2 text-indigo-700 hover:underline"
-              onClick={() => { setSearchTerm(''); setDeliveryFilter('all'); }}>Сбросить поиск и фильтр</button> : null}
+            {searchTerm || deliveryFilter !== 'all' || statusFilter !== 'all' ? <button type="button" className="mt-2 text-indigo-700 hover:underline"
+              onClick={() => { setSearchTerm(''); setDeliveryFilter('all'); setStatusFilter('all'); }}>Сбросить поиск и фильтр</button> : null}
           </div>
         ) : (
           <>
@@ -622,6 +636,7 @@ export default function AdminOrdersPage() {
                       <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
                         getOrderStatusPresentation(order.status).badgeClassName
                       }`}>{getOrderStatusPresentation(order.status).label}</span>
+                      {order.ycpCheckout?.refundRequired && <span className="text-xs font-medium text-amber-800">Проверить возврат Яндекса</span>}
                     </div>
                     <div className="mt-2 rounded-lg bg-gray-50 p-3">
                       <OrderFinancialCompactSummary financials={order.financials} />
@@ -702,6 +717,7 @@ export default function AdminOrdersPage() {
                             <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
                               getOrderStatusPresentation(order.status).badgeClassName
                             }`}>{getOrderStatusPresentation(order.status).label}</span>
+                            {order.ycpCheckout?.refundRequired && <p className="mt-1 text-xs font-medium text-amber-800">Проверить возврат Яндекса</p>}
                           </td>
                           <td className="px-4 py-3 align-top">
                             <div className="flex flex-col items-end gap-1">
@@ -831,6 +847,7 @@ export default function AdminOrdersPage() {
                     <p>{popupOrder.shippingInfo.city}</p>
                     <p>{popupOrder.shippingInfo.addressShort}</p>
                     {popupOrder.shippingInfo.deliveryMethod === 'ozon_pvz' ? <OzonShipmentPanel orderId={popupOrder.id} paid={popupOrder.status === 'paid'} onShipmentChange={handleOzonShipmentChange} /> : null}
+                    {popupOrder.ycpCheckout && <YcpOrderPanel orderId={popupOrder.id} />}
                   </div>
                 ) : (
                   <p className="text-sm text-gray-500">

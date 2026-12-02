@@ -35,11 +35,19 @@ export async function POST(
         { status: 404 }
       );
     }
+    if (order.status === 'payment_review') {
+      return NextResponse.json(
+        { error: 'Сначала завершите сверку полученной оплаты' },
+        { status: 409 }
+      );
+    }
 
     const updated = await prisma.order.updateMany({
       where: {
         id,
         deletedAt: null,
+        // Recheck under the update lock if payment confirmation raced this request.
+        status: { not: 'payment_review' },
       },
       data: {
         deletedAt: new Date(),

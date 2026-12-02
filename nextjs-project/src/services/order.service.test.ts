@@ -13,6 +13,7 @@ const txProductUpdateMock = vi.fn()
 const txOrderCreateMock = vi.fn()
 const txOrderFindUniqueMock = vi.fn()
 const txOrderUpdateMock = vi.fn()
+const txOrderUpdateManyMock = vi.fn()
 const txShippingInfoCreateMock = vi.fn()
 const txPromoCodeUpdateMock = vi.fn()
 const txOzonQuoteFindFirstMock = vi.fn()
@@ -49,6 +50,7 @@ describe('order.service stock reservation', () => {
     txOrderCreateMock.mockReset()
     txOrderFindUniqueMock.mockReset()
     txOrderUpdateMock.mockReset()
+    txOrderUpdateManyMock.mockReset().mockResolvedValue({ count: 1 })
     txShippingInfoCreateMock.mockReset()
     txPromoCodeUpdateMock.mockReset()
     txOzonQuoteFindFirstMock.mockReset()
@@ -66,6 +68,7 @@ describe('order.service stock reservation', () => {
           create: (...args: unknown[]) => txOrderCreateMock(...args),
           findUnique: (...args: unknown[]) => txOrderFindUniqueMock(...args),
           update: (...args: unknown[]) => txOrderUpdateMock(...args),
+          updateMany: (...args: unknown[]) => txOrderUpdateManyMock(...args),
         },
         shippingInfo: {
           create: (...args: unknown[]) => txShippingInfoCreateMock(...args),
@@ -239,16 +242,38 @@ describe('order.service stock reservation', () => {
         quantity: { increment: 2 },
       },
     })
-    expect(txOrderUpdateMock).toHaveBeenCalledWith({
-      where: { id: 'order-1' },
+    expect(txOrderUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: 'pending' },
       data: { status: 'canceled' },
     })
+    expect(txOrderUpdateManyMock.mock.invocationCallOrder[0]).toBeLessThan(txProductUpdateMock.mock.invocationCallOrder[0])
     expect(result).toEqual({
       found: true,
       changed: true,
       previousStatus: 'pending',
       status: 'canceled',
     })
+  })
+
+  it('does not return stock when another transition wins cancellation', async () => {
+    txOrderFindUniqueMock
+      .mockResolvedValueOnce({ status: 'pending', items: [{ quantity: 2, product: { id: 'p-1', title: 'Коллаген', quantity: 3, isPreorderEnabled: false } }] })
+      .mockResolvedValueOnce({ status: 'paid' })
+    txOrderUpdateManyMock.mockResolvedValue({ count: 0 })
+
+    const service = await import('@/services/order.service')
+    expect(await service.cancelPendingOrderAndRestoreStock('order-1')).toEqual({
+      found: true, changed: false, previousStatus: 'paid', status: 'paid',
+    })
+    expect(txProductUpdateMock).not.toHaveBeenCalled()
+  })
+
+  it('propagates restoration failure so the status claim is rolled back by the transaction', async () => {
+    txOrderFindUniqueMock.mockResolvedValue({ status: 'pending', items: [{ quantity: 2, product: { id: 'p-1', title: 'Коллаген', quantity: 3, isPreorderEnabled: false } }] })
+    txProductUpdateMock.mockRejectedValue(new Error('stock write unavailable'))
+
+    const service = await import('@/services/order.service')
+    await expect(service.cancelPendingOrderAndRestoreStock('order-1')).rejects.toThrow('stock write unavailable')
   })
   describe('Ozon quote validation in the order transaction', () => {
     const product = {

@@ -175,6 +175,7 @@ async function proxyHandler(request: Request) {
       // Override the incoming host/proxy brand before rendering the admin page.
       const requestHeaders = new Headers(request.headers)
       requestHeaders.set('x-brand', brandSegment)
+      requestHeaders.set('x-admin-url-brand', brandSegment)
       const res = NextResponse.rewrite(url, { request: { headers: requestHeaders } })
       res.cookies.set(ADMIN_BRAND_COOKIE_NAME, brandSegment, {
         path: '/',
@@ -184,6 +185,7 @@ async function proxyHandler(request: Request) {
         maxAge: 60 * 60 * 24 * 365,
       })
       res.headers.set('x-brand', brandSegment)
+      res.headers.set('x-admin-url-brand', brandSegment)
       return addSecurityHeaders(request, res)
     }
   }
@@ -197,7 +199,7 @@ async function proxyHandler(request: Request) {
       .map((cookie) => cookie.trim())
       .find((cookie) => cookie.startsWith(`${ADMIN_BRAND_COOKIE_NAME}=`))
       ?.slice(ADMIN_BRAND_COOKIE_NAME.length + 1)
-    const selectedBrand = normalizeBrandId(adminCookie)
+    const selectedBrand = normalizeBrandId(request.headers.get('x-admin-url-brand')) ?? normalizeBrandId(adminCookie)
     if (selectedBrand) requestHeaders.set('x-brand', selectedBrand)
   }
 

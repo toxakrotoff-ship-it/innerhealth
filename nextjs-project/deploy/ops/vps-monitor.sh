@@ -23,7 +23,7 @@ MEM_WARN="${MEM_WARN:-80}"
 MEM_CRIT="${MEM_CRIT:-90}"
 DEDUPE_SECONDS="${DEDUPE_SECONDS:-1800}"
 
-STATE_FILE="${STATE_FILE:-/var/tmp/innerhealth-infra-alerts.state}"
+STATE_FILE="${STATE_FILE:-/var/lib/innerhealth/infra-alerts.state}"
 
 now_epoch() { date +%s; }
 
@@ -46,7 +46,12 @@ require_env() {
 require_env "SITE_URL" "$SITE_URL"
 require_env "INFRA_ALERT_TOKEN" "$INFRA_ALERT_TOKEN"
 
-touch "$STATE_FILE" 2>/dev/null || true
+# Cron runs as root; a user-owned file in sticky /var/tmp can reject root writes.
+# Verify state storage before sending anything, so failed writes cannot cause spam.
+umask 077
+mkdir -p "$(dirname "$STATE_FILE")"
+touch "$STATE_FILE"
+: >> "$STATE_FILE"
 
 should_send() {
   local key="$1"

@@ -36,7 +36,9 @@ export default async function CartPage({ searchParams }: CartPageProps) {
     brandId
   )
   const contactsAddress = contactBlocks.find((block) => block.key === 'contacts.address')?.text?.trim()
-  const pickupAddress = contactsAddress || `г. Москва, набережная Новикова-Прибоя, 6 к4, 2-й этаж, офис ${siteTitle}`
+  const pickupAddress = contactsAddress
+    ? /москва/iu.test(contactsAddress) ? contactsAddress : `г. Москва, ${contactsAddress}`
+    : `г. Москва, набережная Новикова-Прибоя, 6 к4, 2-й этаж, офис ${siteTitle}`
   const isStaffRole = session?.user?.role === 'ADMIN' || session?.user?.role === 'WRITER'
   const canUseSavedAddresses =
     Boolean(session?.user) &&

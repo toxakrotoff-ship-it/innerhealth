@@ -35,7 +35,7 @@ export default async function AdminLayout({
   const headersStore = await headers()
   const cookiesStore = await cookies()
   const activeBrand = resolveAdminBrand({
-    forwardedBrand: headersStore.get('x-brand'),
+    forwardedBrand: headersStore.get('x-admin-url-brand') ?? headersStore.get('x-brand'),
     adminBrandCookie: cookiesStore.get(ADMIN_BRAND_COOKIE_NAME)?.value ?? null,
     activeBrandCookie: cookiesStore.get(ACTIVE_BRAND_COOKIE_NAME)?.value ?? null,
     host: headersStore.get('x-forwarded-host') || headersStore.get('host'),

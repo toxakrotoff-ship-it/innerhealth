@@ -30,7 +30,7 @@ const breadcrumbItems = [
   { label: 'Контакты' },
 ]
 
-const DEFAULT_ADDRESS = 'Набережная Новикова-Прибоя, д. 6, корп. 4\n2-й этаж, офис INNER HEALTH'
+const DEFAULT_ADDRESS = 'г. Москва, набережная Новикова-Прибоя, д. 6, корп. 4\n2-й этаж, офис INNER HEALTH'
 const DEFAULT_WORKING_WEEKDAYS = 'Пн–Пт: 10:00–19:00'
 const DEFAULT_WORKING_WEEKENDS = 'Сб–Вс: 10:00–17:00'
 const DEFAULT_WORKING_NOTE = ''

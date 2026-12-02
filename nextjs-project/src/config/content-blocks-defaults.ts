@@ -1588,7 +1588,7 @@ export const CONTENT_BLOCK_DEFAULTS: ContentBlockDefault[] = [
     key: 'contacts.address',
     label: 'Контакты — адрес шоурума',
     type: 'short',
-    text: 'Набережная Новикова-Прибоя, д. 6, корп. 4\n2-й этаж, офис INNER HEALTH',
+    text: 'г. Москва, набережная Новикова-Прибоя, д. 6, корп. 4\n2-й этаж, офис INNER HEALTH',
   },
   {
     page: 'contacts',

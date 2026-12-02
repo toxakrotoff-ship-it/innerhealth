@@ -33,6 +33,19 @@ describe('notifyTelegramOrder', () => {
     })
   })
 
+  it('tells staff that a reviewed payment was confirmed and includes the amount and provider reference', async () => {
+    vi.mocked(settingsService.getTelegramBotToken).mockResolvedValue('token')
+    vi.mocked(userService.getAdminTelegramChatIds).mockResolvedValue(['admin-1'])
+    const notify = await import('@/lib/telegram-notify')
+    notify.notifyTelegramPaymentError({ orderId: 'review-order', total: 260, context: 'reconciliation', errorMessage: 'ЮKassa confirmed-payment-reference', brandId: 'inner' })
+    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalledOnce())
+    const body = JSON.parse(String(vi.mocked(global.fetch).mock.calls[0][1]?.body))
+    expect(body.text).toContain('Оплата подтверждена, автоматическая отгрузка остановлена.')
+    expect(body.text).toContain('Сумма: 260 ₽')
+    expect(body.text).toContain('confirmed-payment-reference')
+    expect(body.text).not.toContain('Не удалось связаться')
+  })
+
   it('sends full order details only to admins and a short message to the partner', async () => {
     vi.mocked(settingsService.getTelegramBotToken).mockResolvedValue('token')
     vi.mocked(userService.getAdminTelegramChatIds).mockResolvedValue(['admin-1', 'admin-2'])

@@ -7,14 +7,17 @@ import { sendCdekTrackEmailsForOrder } from '@/lib/cdek-track-email'
 import {
   notifyTelegramOrderStatusForUser,
   notifyTelegramCdekTrackForUser,
+  notifyTelegramPaymentError,
 } from '@/lib/telegram-notify'
 import {
   notifyMaxOrderStatusForUser,
   notifyMaxCdekTrackForUser,
+  notifyMaxPaymentError,
 } from '@/lib/max-notify'
 import { recordOrderCreatedAnalyticsEvent } from '@/lib/analytics/order-created-analytics'
 import { scheduleNotifyAllChannelsAfterOrderPaid } from '@/lib/order-paid-notifications'
 import * as orderService from '@/services/order.service'
+import { markOrderPaidWithOnecEvent } from '@/services/onec-exchange.service'
 
 /**
  * Источник перевода заказа в оплачен/отменён. Используется для логирования
@@ -57,10 +60,25 @@ export async function transitionOrderToPaid(
     return { changed: false, previousStatus: 'paid', status: 'paid' }
   }
 
-  const previousStatus = order.status
+  const transition = await markOrderPaidWithOnecEvent(orderId)
+  if (!transition.changed) return transition
+
+  const previousStatus = transition.previousStatus
   const orderBrandId = await orderService.findOrderBrandIdForNotify(orderId)
 
-  await orderService.updateOrderStatus(orderId, 'paid')
+  if (transition.status === 'payment_review') {
+    const payload = {
+      orderId,
+      total: transition.reviewDetails?.total,
+      errorMessage: `Подтверждена оплата ЮKassa ${transition.reviewDetails?.paymentId ?? order.yookassaPaymentId ?? '(ID не указан)'}. После отмены товара недостаточно. Отгрузка остановлена; требуется ручная сверка и решение о комплектации или возврате.`,
+      context: 'reconciliation' as const,
+      brandId: orderBrandId,
+    }
+    notifyTelegramPaymentError(payload)
+    after(() => notifyMaxPaymentError(payload).catch(error => console.error('[order-payment-flow] payment review notification failed', orderId, error)))
+    return transition
+  }
+  if (transition.status !== 'paid') return transition
 
   if (order.userId) {
     notifyUserOrderStatusInBackground({

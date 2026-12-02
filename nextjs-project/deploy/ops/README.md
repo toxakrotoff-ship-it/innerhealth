@@ -135,6 +135,13 @@ sudo /opt/innerhealth/ops/docker-maintenance.sh --dry-run
 - `MEM_WARN` (default 80) / `MEM_CRIT` (default 90)
 - `DEDUPE_SECONDS` (default 1800 = 30 минут)
 
+Монитор сохраняет время успешной отправки в `/var/lib/innerhealth/infra-alerts.state`.
+Cron запускает его от root; каталог и файл создаются до первой отправки.
+Если состояние недоступно для записи, запуск завершается без отправки уведомлений.
+Для ручного запуска от другого пользователя задайте `STATE_FILE` в доступном ему
+каталоге. Старый файл `/var/tmp/innerhealth-infra-alerts.state` больше не используется:
+в общем sticky-каталоге Linux может запрещать root дописывать файл другого владельца.
+
 `yookassa-poll.sh`:
 
 - `DAYS` (default 7) — глубина просмотра pending-заказов

@@ -1,10 +1,10 @@
 ## syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS build-base
+FROM node:24.23.0-alpine AS build-base
 
 RUN apk add --no-cache libc6-compat python3 make g++
 
-FROM node:22-alpine AS runtime-base
+FROM node:24.23.0-alpine AS runtime-base
 
 RUN apk add --no-cache libc6-compat
 
@@ -58,10 +58,11 @@ FROM build-base AS migrator-deps
 WORKDIR /app
 
 COPY deploy/runtime/migrator.package.json ./package.json
+COPY deploy/runtime/migrator.package-lock.json ./package-lock.json
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
-RUN --mount=type=cache,target=/root/.npm npm install --omit=dev --ignore-scripts --no-package-lock
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts
 
 FROM migrator-deps AS migrator
 
@@ -75,10 +76,11 @@ FROM build-base AS bot-deps
 WORKDIR /app
 
 COPY deploy/runtime/bot.package.json ./package.json
+COPY deploy/runtime/bot.package-lock.json ./package-lock.json
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
-RUN --mount=type=cache,target=/root/.npm npm install --omit=dev --ignore-scripts --no-package-lock \
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts \
   && npx prisma generate
 
 # --- Production stage (образ для web app) ---

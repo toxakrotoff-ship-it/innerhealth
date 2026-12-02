@@ -91,6 +91,7 @@ model Product {
   outgoingRelations                    ProductRelation[] @relation("ProductRelationSource")
   incomingRelations                    ProductRelation[] @relation("ProductRelationTarget")
   documentLinks                        ProductDocumentProduct[]
+  onecLinks                            OnecProductLink[]
 
   @@index([slug])
   @@index([createdAt])
@@ -307,6 +308,7 @@ model Order {
   items               OrderItem[]
   shippingInfo        ShippingInfo?
   checkoutSession     CheckoutSession?
+  ycpCheckout         YcpCheckout?
   ozonShipment        OzonShipment?
 
   @@index([status])
@@ -314,6 +316,109 @@ model Order {
   @@index([deletedAt, createdAt])
   @@index([brand, createdAt])
   @@index([status, yookassaPaymentId, yookassaCheckedAt])
+}
+
+/// Prepared events survive order deletion. Sending is implemented by a separate adapter.
+model OnecOutboxEvent {
+  id             String           @id @default(uuid())
+  brand          String
+  eventType      OnecEventType
+  sourceId       String
+  idempotencyKey String           @unique
+  payload        Json
+  status         OnecOutboxStatus @default(PENDING)
+  attemptCount   Int              @default(0)
+  attemptsInCycle Int             @default(0)
+  nextAttemptAt  DateTime         @default(now())
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  needsReconciliation Boolean     @default(false)
+  externalDocumentId String?
+  lastErrorCode  String?
+  completedAt    DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  attempts       OnecExchangeAttempt[]
+  manualRetries  OnecManualRetry[]
+  predecessorId  String?
+  predecessor    OnecOutboxEvent? @relation("OnecEventSequence", fields: [predecessorId], references: [id], onDelete: Restrict)
+  successors     OnecOutboxEvent[] @relation("OnecEventSequence")
+
+  @@index([brand, status, createdAt, id])
+  @@index([brand, status, nextAttemptAt, id])
+  @@index([brand, status, leaseExpiresAt])
+  @@index([sourceId])
+  @@index([predecessorId])
+}
+
+model OnecManualRetry {
+  id                  String          @id @default(uuid())
+  eventId             String
+  actorId             String
+  previousAttemptCount Int
+  previousErrorCode   String?
+  needsReconciliation Boolean
+  createdAt           DateTime        @default(now())
+  event               OnecOutboxEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+}
+
+model OnecExchangeAttempt {
+  id         String            @id @default(uuid())
+  eventId    String
+  number     Int
+  kind       OnecAttemptKind
+  status     OnecAttemptStatus  @default(STARTED)
+  errorCode  String?
+  startedAt  DateTime           @default(now())
+  finishedAt DateTime?
+  event      OnecOutboxEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, number])
+}
+
+enum OnecAttemptKind {
+  SEND
+  RECONCILE
+}
+
+enum OnecAttemptStatus {
+  STARTED
+  SUCCEEDED
+  RETRYABLE
+  REJECTED
+  UNKNOWN
+  ABSENT
+  EXPIRED
+}
+
+/// External IDs are scoped to a storefront until the customer's 1C topology is known.
+model OnecProductLink {
+  id         String   @id @default(uuid())
+  brand      String
+  productId  String
+  externalId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([brand, productId])
+  @@unique([brand, externalId])
+  @@index([brand, createdAt, id])
+}
+
+enum OnecEventType {
+  ORDER_PAID
+  ORDER_ADJUSTED
+  ORDER_CANCELLED
+}
+
+enum OnecOutboxStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
 }
 
 model CheckoutSession {
@@ -1209,4 +1314,35 @@ enum ProductDocumentType {
   INSTRUCTION
   LABEL
   OTHER
+}
+
+/// YCP reservation and callbacks are persisted independently of local checkout sessions.
+model YcpCheckout {
+  id                String   @id @default(cuid())
+  brand             String
+  sessionId         String
+  requestHash       String
+  orderId           String   @unique
+  externalOrderId   String?
+  externalOrderNumber Int?
+  state             String   @default("reserved")
+  paymentMethod     String?
+  acquiringId       String?
+  /// Immutable item/stock snapshot, including actually released quantities.
+  reservedItems     Json
+  /// Original YCP delivery instructions (carrier, point ID, dates and notes).
+  delivery          Json
+  placedPayload     Json?
+  purchasedItems    Json?
+  deliveryStatuses  Json
+  trackingUrl       String?
+  barcodeUrl        String?
+  refundRequired    Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([brand, sessionId])
+  @@unique([brand, externalOrderId])
+  @@index([brand, state, createdAt])
 }

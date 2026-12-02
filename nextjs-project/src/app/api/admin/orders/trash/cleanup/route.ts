@@ -12,6 +12,10 @@ export async function POST() {
   try {
     const result = await prisma.order.deleteMany({
       where: {
+        // YCP callbacks and reservation history must survive the local trash retention period.
+        ycpCheckout: { is: null },
+        // A confirmed payment awaiting reconciliation must never expire with ordinary trash.
+        status: { not: 'payment_review' },
         deletedAt: {
           lt: cutoff,
         },

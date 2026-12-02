@@ -380,7 +380,7 @@ export interface PaymentErrorNotifyPayload {
   total?: number;
   errorMessage: string;
   /** Контекст: создание платежа при оформлении заказа, верификация в webhook или фоновая проверка кроном. */
-  context: 'create' | 'webhook' | 'cron-poll';
+  context: 'create' | 'webhook' | 'cron-poll' | 'reconciliation';
   brandId?: BrandId;
 }
 
@@ -404,8 +404,8 @@ export function notifyTelegramPaymentError(payload: PaymentErrorNotifyPayload): 
         ? `Сумма: ${total.toFixed(0)} ₽. `
         : '';
     const lines: string[] = [
-      '⚠️ <b>Ошибка ЮKassa</b>',
-      `Не удалось связаться с платёжной системой (${escapeHtml(contextLabel)}).`,
+      context === 'reconciliation' ? '⚠️ <b>Оплата получена — требуется сверка заказа</b>' : '⚠️ <b>Ошибка ЮKassa</b>',
+      context === 'reconciliation' ? 'Оплата подтверждена, автоматическая отгрузка остановлена.' : `Не удалось связаться с платёжной системой (${escapeHtml(contextLabel)}).`,
       '',
       `Заказ: ${escapeHtml(orderId)}. ${totalStr}Ошибка: ${escapeHtml(errorMessage.slice(0, 300))}`,
     ];

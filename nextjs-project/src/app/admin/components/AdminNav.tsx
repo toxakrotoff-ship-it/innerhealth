@@ -6,6 +6,7 @@ import { useAdminBasePath } from '@/app/admin/context/admin-base-path'
 import { useCallback, useState } from 'react'
 import { AdminCollapsible } from '@/app/admin/components/admin-collapsible'
 import { cn } from '@/lib/utils'
+import { BRAND_IDS } from '@/lib/brand/brand'
 
 const iconClass = 'admin-nav-icon'
 
@@ -141,6 +142,8 @@ const crmChildren: NavItemEntry[] = [
 
 const settingsChildren: NavItemEntry[] = [
   { path: 'settings', label: 'API и интеграции', icon: icons.settings },
+  { path: 'integrations/onec', label: 'Обмен с 1С', icon: icons.stats },
+  { path: 'integrations/ycp', label: 'Яндекс — YCP', icon: icons.stats },
   { path: 'content', label: 'Тексты страниц', icon: icons.content },
    { path: 'site-popup', label: 'Попап на главной', icon: icons.promo },
   { path: 'faq', label: 'FAQ', icon: icons.faq },
@@ -228,6 +231,10 @@ function getItemIsActive(
   if (itemPath === 'content') return pathname === `${prefix}content`
   if (itemPath === 'seo-hubs') return pathname.startsWith(`${prefix}seo-hubs`)
   if (itemPath === 'settings') return pathname === `${prefix}settings`
+  if (itemPath === 'integrations/onec' || itemPath === 'integrations/ycp') return ['', ...BRAND_IDS.map(brand => `${brand}/`)].some(brandPrefix => {
+    const route = `${prefix}${brandPrefix}${itemPath}`
+    return pathname === route || pathname.startsWith(`${route}/`)
+  })
   if (itemPath === 'orders') {
     return (
       pathname === `${prefix}orders` ||
