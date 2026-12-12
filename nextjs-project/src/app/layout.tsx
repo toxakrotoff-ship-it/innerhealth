@@ -5,6 +5,7 @@ import Script from 'next/script'
 import { IconoirProvider } from 'iconoir-react'
 import { Preloader } from '@/components/site/preloader'
 import { getServerBrandContext } from '@/lib/brand/brand-server'
+import { SOCIAL_IMAGE_PATH } from '@/lib/brand/site-branding'
 import { headers } from 'next/headers'
 import { unstable_noStore as noStore } from 'next/cache'
 import { resolveBrandByHost } from '@/lib/brand/brand'
@@ -71,6 +72,7 @@ function getBrandMetaCopy(brandId: 'inner' | 'sprint-power'): {
 export async function generateMetadata(): Promise<Metadata> {
   const { brandId, siteTitle, siteUrl } = await getServerBrandContext()
   const metaCopy = getBrandMetaCopy(brandId)
+  const imagePath = SOCIAL_IMAGE_PATH[brandId]
 
   return {
     metadataBase: new URL(siteUrl),
@@ -95,7 +97,7 @@ export async function generateMetadata(): Promise<Metadata> {
       description: metaCopy.description,
       images: [
         {
-          url: brandId === 'sprint-power' ? '/sprint-power-mockup.png' : '/hero-portrait.png',
+          url: imagePath,
           alt: siteTitle,
         },
       ],
@@ -104,7 +106,7 @@ export async function generateMetadata(): Promise<Metadata> {
       card: 'summary_large_image',
       title: metaCopy.defaultTitle,
       description: metaCopy.description,
-      images: [brandId === 'sprint-power' ? '/sprint-power-mockup.png' : '/hero-portrait.png'],
+      images: [imagePath],
     },
     robots: {
       index: true,

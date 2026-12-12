@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import type { BrandId } from '@/lib/brand/brand'
-import type { BrandSiteConfig } from '@/lib/brand/site-branding'
+import { SOCIAL_IMAGE_PATH, type BrandSiteConfig } from '@/lib/brand/site-branding'
 
 interface BuildHomeMetadataParams {
   activeBrand: BrandId
@@ -14,6 +14,7 @@ export function buildHomeMetadata({
   siteUrl,
 }: BuildHomeMetadataParams): Metadata {
   const normalizedSiteUrl = siteUrl.replace(/\/+$/, '')
+  const imageUrl = `${normalizedSiteUrl}${SOCIAL_IMAGE_PATH[activeBrand]}`
 
   if (activeBrand === 'sprint-power') {
     return {
@@ -27,7 +28,7 @@ export function buildHomeMetadata({
         description:
           'Линейка спортивного питания Sprint Power: протеин, восстановление, продукты для активной формы.',
         url: `${normalizedSiteUrl}/`,
-        images: [`${normalizedSiteUrl}/sprint-power-mockup.png`],
+        images: [imageUrl],
       },
     }
   }
@@ -43,7 +44,7 @@ export function buildHomeMetadata({
       description:
         'Бульоны, коллаген и грибные комплексы Inner Health. Документы на продукцию — в карточках товаров. Доставка по России.',
       url: `${normalizedSiteUrl}/`,
-      images: [`${normalizedSiteUrl}/hero-portrait.png`],
+      images: [imageUrl],
     },
   }
 }

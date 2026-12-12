@@ -40,6 +40,11 @@ export interface BrandSiteConfig {
 const DEFAULT_INNER_SITE_URL = 'https://innerhealth.ru';
 const DEFAULT_SPRINT_SITE_URL = 'https://sprintpower.ru';
 
+export const SOCIAL_IMAGE_PATH: Record<BrandId, string> = {
+  inner: '/hero-portrait.png?v=2',
+  'sprint-power': '/sprint-power-mockup.png',
+};
+
 export const sharedFooterLegalLinks: readonly BrandNavLink[] = [
   { label: 'Политика конфиденциальности', href: '/privacy' },
   { label: 'Публичная оферта', href: '/oferta' },
