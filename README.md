@@ -47,7 +47,7 @@ innerhealth/
 
 ### Требования
 
-- Node.js 24.23+ LTS (см. `.nvmrc`); Docker использует ту же версию Node.js 24
+- Node.js 24.24.0+ LTS (см. `.nvmrc`); Docker использует ту же версию Node.js 24
 - PostgreSQL
 - (Опционально) Docker и Docker Compose — для деплоя
 
