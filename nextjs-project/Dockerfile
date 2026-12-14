@@ -1,10 +1,12 @@
 ## syntax=docker/dockerfile:1.7
 
-FROM node:24.23.0-alpine AS build-base
+FROM node:24.24.0-alpine AS node-base
+
+FROM node-base AS build-base
 
 RUN apk add --no-cache libc6-compat python3 make g++
 
-FROM node:24.23.0-alpine AS runtime-base
+FROM node-base AS runtime-base
 
 RUN apk add --no-cache libc6-compat
 
