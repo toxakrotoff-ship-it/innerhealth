@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminSession } from '@/lib/require-admin';
-import { Role } from '@prisma/client';
 import * as userService from '@/services/user.service';
 
 const patchUserSchema = z.object({
   name: z.string().max(255).transform((s) => s.trim() || null).nullable().optional(),
-  role: z.enum(['USER', 'WRITER', 'ADMIN', 'PARTNER']).optional(),
+  role: z.enum(['USER', 'WRITER', 'ADMIN', 'PARTNER', 'PACKER']).optional(),
+  canPack: z.boolean().optional(),
+}).refine((u) => u.role === undefined || u.canPack === undefined, {
+  message: 'Меняйте роль и доступ к сборке отдельно',
 });
 
 export async function PATCH(
@@ -31,32 +33,21 @@ export async function PATCH(
   }
 
   try {
-    const name = body.name;
-    const role = body.role;
-
-    const updateData: { name?: string | null; role?: Role } = {};
-    if (name !== undefined) updateData.name = name;
-    if (role !== undefined) updateData.role = role;
-
-    if (Object.keys(updateData).length === 0) {
+    if (body.name === undefined && body.role === undefined && body.canPack === undefined) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
     }
-
-    const user = await userService.updateUser(id, updateData, {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      createdAt: true,
-    });
-    return NextResponse.json({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      createdAt: user.createdAt.toISOString(),
-    });
+    if (session.user.id === id && (body.role !== undefined || body.canPack !== undefined)) {
+      return NextResponse.json({ error: 'Нельзя менять свои права' }, { status: 403 });
+    }
+    const user = await userService.updateUserForAdmin(id, body);
+    return NextResponse.json({ ...user, createdAt: user.createdAt.toISOString() });
   } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
+      if (body.canPack !== undefined) {
+        return NextResponse.json({ error: 'Обновите список. Право на сборку доступно только редактору' }, { status: 409 });
+      }
+      return NextResponse.json({ error: 'Пользователь не найден' }, { status: 404 });
+    }
     console.error('Error updating user:', error);
     return NextResponse.json(
       { error: 'Failed to update user' },

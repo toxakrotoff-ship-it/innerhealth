@@ -35,6 +35,8 @@ services:
     # Загрузки с админки: путь на диске должен совпадать с getProjectRoot() + public/uploads (= /app/public/uploads при standalone)
     volumes:
       - ./public/uploads:/app/public/uploads
+      # Reports only. Never mount the parent containing the OData credentials.
+      - ${UNF_REPORT_DIR:-./.unf-reports}:/app/unf-reports:ro
       # Расшаренный volume: entrypoint копирует сюда .next/static при каждом старте,
       # nginx раздаёт из него /_next/static/* напрямую с диска, в обход Node.
       - next_static:/app/shared-next-static

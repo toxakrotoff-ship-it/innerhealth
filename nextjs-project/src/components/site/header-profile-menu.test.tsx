@@ -34,3 +34,20 @@ describe('HeaderProfileMenu', () => {
     expect(screen.getByText('Управление сайтом').closest('a')).toHaveAttribute('href', '/manage/sprint-power')
   })
 })
+
+describe('Packing navigation', () => {
+  it('shows the packing workspace without buyer or administration links for a packer', () => {
+    render(<HeaderProfileMenu isAuthenticated role="PACKER" showPacking />)
+    fireEvent.click(screen.getByTitle('Сборка заказов'))
+    expect(screen.getByText('Сборка заказов').closest('a')).toHaveAttribute('href', '/packing')
+    expect(document.querySelectorAll('[role=menuitem]')).toHaveLength(2)
+  })
+  it('lets editors retain their other tools when packing is granted or removed', () => {
+    const view = render(<HeaderProfileMenu isAuthenticated role="WRITER" showPacking />)
+    fireEvent.click(screen.getByTitle('Личный кабинет'))
+    expect(screen.getByText('Сборка заказов').closest('a')).toHaveAttribute('href', '/packing')
+    view.rerender(<HeaderProfileMenu isAuthenticated role="WRITER" />)
+    expect(screen.queryByText('Сборка заказов')).toBeNull()
+    expect(screen.getByText('Редактировать профиль').closest('a')).toHaveAttribute('href', '/account')
+  })
+})

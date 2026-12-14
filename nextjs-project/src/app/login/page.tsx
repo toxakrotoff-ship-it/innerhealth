@@ -58,9 +58,11 @@ export default function LoginPage() {
       const session = await getSession()
       if (session?.user?.mustChangePassword) {
         router.push('/login/change-password')
+      } else if (session?.user?.role === 'PACKER' || (session?.user?.role === 'WRITER' && session.user.canPack)) {
+        window.location.replace('/packing')
+        return
       } else {
-        const isAdminEntry = session?.user?.role === 'ADMIN' || session?.user?.role === 'WRITER'
-        router.push(isAdminEntry ? '/admin/catalog' : '/account')
+        router.push(session?.user?.role === 'ADMIN' ? '/admin/catalog' : '/account')
       }
       router.refresh()
     },

@@ -20,6 +20,9 @@ export async function POST(request: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  if (session.user.role === 'PACKER') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   const brandId = resolveBrandOrDefaultFromRequest(request);
   const token = await settingsService.getTelegramBotToken({ brandId });

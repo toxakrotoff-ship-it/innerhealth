@@ -57,8 +57,11 @@ function Login2FAForm() {
       const session = await getSession()
       if (session?.user?.mustChangePassword) {
         router.push('/login/change-password')
+      } else if (session?.user?.role === 'PACKER' || (session?.user?.role === 'WRITER' && session.user.canPack)) {
+        window.location.replace('/packing')
+        return
       } else {
-        router.push('/admin/catalog')
+        router.push(session?.user?.role === 'ADMIN' ? '/admin/catalog' : '/account')
       }
       router.refresh()
     },

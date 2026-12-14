@@ -8,6 +8,8 @@ import { OrderIdentifiers } from '@/components/admin/order-identifiers';
 import { getOrderStatusPresentation } from '@/lib/order-status-presentation';
 import { OzonShipmentPanel } from '@/components/admin/ozon-shipment-panel';
 import { YcpOrderPanel } from '@/components/admin/ycp-order-panel';
+import { UnfPackingPanel } from '@/components/admin/unf-packing-panel';
+import type { BrandId } from '@/lib/brand/brand';
 import type { AdminYcpSummary } from '@/lib/admin-order-navigation';
 import type { PromoOrderTotalsResult } from '@/lib/promo-order-totals';
 import {
@@ -46,6 +48,7 @@ interface PromoCodeInfo {
 }
 
 interface Order {
+  brand: BrandId;
   ozonShipment?: AdminOzonShipmentSummary | null;
   ycpCheckout?: AdminYcpSummary | null;
   id: string;
@@ -380,7 +383,7 @@ export default function AdminOrdersPage() {
 
   const orderDetailBlock = (order: Order) => (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] text-sm">
-      <div>
+      <div className="min-w-0">
         <OrderFinancialBreakdownPanel financials={order.financials} title="Сумма заказа" />
         <div className="mt-4 rounded-xl border border-gray-200 bg-white p-4">
           <h3 className="text-sm font-semibold text-gray-700 mb-2">Состав заказа</h3>
@@ -396,6 +399,7 @@ export default function AdminOrdersPage() {
             {' '}в попапе.
           </p>
         </div>
+        {!popupOrder && mode === 'active' && <UnfPackingPanel order={order} />}
       </div>
       <div className="rounded-xl border border-gray-200 bg-white p-4">
         <h3 className="text-sm font-semibold text-gray-700 mb-2">
@@ -836,6 +840,7 @@ export default function AdminOrdersPage() {
                   <p className="text-sm text-gray-500">В составе заказа пока нет товаров.</p>
                 )}
               </div>
+              {mode === 'active' && <UnfPackingPanel order={popupOrder} />}
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-gray-700">
                   {popupOrder.shippingInfo?.deliveryMethod === 'pickup' ? 'Самовывоз' : 'Доставка'}

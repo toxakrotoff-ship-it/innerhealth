@@ -12,6 +12,7 @@ interface HeaderNavMobileProps {
   variant?: 'light' | 'dark'
   isAuthenticated?: boolean
   role?: string
+  showPacking?: boolean
   adminHref?: string
   logoText: string
   /** When set, drawer header shows raster logo (e.g. Sprint) instead of text. */
@@ -24,6 +25,7 @@ export function HeaderNavMobile({
   variant = 'light',
   isAuthenticated = false,
   role,
+  showPacking,
   adminHref = '/admin/inner',
   logoText,
   logoImageSrc,
@@ -123,14 +125,20 @@ export function HeaderNavMobile({
             <div className={`px-5 py-3 border-t ${navBorder} flex flex-col gap-2`}>
               {isAuthenticated ? (
                 <>
-                  <Link
-                    href={role === 'ADMIN' || role === 'WRITER' ? adminHref : '/account'}
+                  {showPacking && (
+                    <a href="/packing" onClick={() => setOpen(false)}
+                      className="rounded-xl bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-900">
+                      Сборка заказов
+                    </a>
+                  )}
+                  {role !== 'PACKER' && <Link
+                    href={role === 'ADMIN' ? adminHref : '/account'}
                     className={`flex items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${variant === 'dark' ? 'bg-white/10 text-white hover:bg-white/15' : 'bg-slate-100 text-slate-900 hover:bg-slate-200'}`}
                     onClick={() => setOpen(false)}
                   >
                     <ProfileGlyph />
-                    {role === 'ADMIN' || role === 'WRITER' ? 'Управление сайтом' : 'Личный кабинет'}
-                  </Link>
+                    {role === 'ADMIN' ? 'Управление сайтом' : 'Личный кабинет'}
+                  </Link>}
                   <button
                     type="button"
                     className={`flex items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors ${variant === 'dark' ? 'text-gray-400 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}

@@ -10,6 +10,9 @@ export async function GET(request: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  if (session.user.role === 'PACKER') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   try {
     const brandId = resolveBrandOrDefaultFromRequest(request);

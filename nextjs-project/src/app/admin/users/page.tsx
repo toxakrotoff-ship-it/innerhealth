@@ -6,7 +6,8 @@ import Button from '@/components/ui/button';
 
 const ROLES = [
   { value: 'USER', label: 'Пользователь' },
-  { value: 'WRITER', label: 'Автор' },
+  { value: 'WRITER', label: 'Редактор' },
+  { value: 'PACKER', label: 'Сборщик' },
   { value: 'ADMIN', label: 'Администратор' },
   { value: 'PARTNER', label: 'Партнёр' },
 ] as const;
@@ -23,6 +24,8 @@ interface AdminUser {
   email: string;
   name: string | null;
   role: string;
+  canPack: boolean;
+  isCurrentUser: boolean;
   createdAt: string;
   lastLoginAt: string | null;
   promoCodes?: { id: string; code: string; commissionPercent: number }[];
@@ -51,6 +54,7 @@ function formatMoney(value: number) {
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [roleFilter, setRoleFilter] = useState<string>('');
@@ -59,6 +63,7 @@ export default function AdminUsersPage() {
     email: '',
     name: '',
     role: 'USER' as string,
+    canPack: false,
   });
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [resetLinkLoadingId, setResetLinkLoadingId] = useState<string | null>(null);
@@ -115,6 +120,7 @@ export default function AdminUsersPage() {
           email: formData.email.trim(),
           name: formData.name.trim() || undefined,
           role: formData.role,
+          ...(formData.role === 'WRITER' && { canPack: formData.canPack }),
         }),
         credentials: 'include',
       });
@@ -124,7 +130,7 @@ export default function AdminUsersPage() {
       }
       await fetchUsers();
       setShowForm(false);
-      setFormData({ email: '', name: '', role: 'USER' });
+      setFormData({ email: '', name: '', role: 'USER', canPack: false });
       if (data.emailSent) {
         setSuccessMessage(`Пользователь создан. Ссылка для завершения регистрации отправлена на ${data.email}.`);
       } else {
@@ -138,22 +144,41 @@ export default function AdminUsersPage() {
     }
   }
 
-  async function handleRoleChange(userId: string, newRole: string) {
-    if (!ROLES.some((r) => r.value === newRole)) return;
+  function packingToggle(user: AdminUser) {
+    if (user.role !== 'WRITER') return null;
+    return (
+      <label className="flex items-center gap-2 py-2 text-xs text-gray-700">
+        <input
+          type="checkbox"
+          checked={user.canPack}
+          disabled={user.isCurrentUser || !!savingId}
+          onChange={(e) => void updateAccess(user.id, { canPack: e.target.checked })}
+        />
+        Доступ к сборке
+      </label>
+    );
+  }
+
+  async function updateAccess(userId: string, data: { role: string } | { canPack: boolean }) {
+    if (savingId) return;
+    setSavingId(userId);
+    setError(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: newRole }),
+        body: JSON.stringify(data),
         credentials: 'include',
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || 'Не удалось обновить роль');
+        throw new Error(data.error || 'Не удалось обновить права');
       }
       await fetchUsers();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Произошла ошибка');
+    } finally {
+      setSavingId(null);
     }
   }
 
@@ -252,7 +277,7 @@ export default function AdminUsersPage() {
           variant="primary"
           onClick={() => {
             setShowForm(true);
-            setFormData({ email: '', name: '', role: 'USER' });
+            setFormData({ email: '', name: '', role: 'USER', canPack: false });
           }}
         >
           <svg
@@ -363,7 +388,7 @@ export default function AdminUsersPage() {
                 <select
                   className="form-input"
                   value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value, canPack: false })}
                 >
                   {ROLES.map((r) => (
                     <option key={r.value} value={r.value}>
@@ -371,6 +396,14 @@ export default function AdminUsersPage() {
                     </option>
                   ))}
                 </select>
+                {formData.role === 'WRITER' && (
+                  <label className="flex items-center gap-2 py-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={formData.canPack}
+                      onChange={(e) => setFormData({ ...formData, canPack: e.target.checked })} />
+                    Доступ к сборке
+                  </label>
+                )}
+                {formData.role === 'PACKER' && <p className="mt-1 text-xs text-gray-600">Только рабочее место сборщика</p>}
               </div>
             </div>
             <div className="flex gap-3">
@@ -382,7 +415,7 @@ export default function AdminUsersPage() {
                 type="button"
                 onClick={() => {
                   setShowForm(false);
-                  setFormData({ email: '', name: '', role: 'USER' });
+                  setFormData({ email: '', name: '', role: 'USER', canPack: false });
                 }}
               >
                 Отмена
@@ -471,7 +504,8 @@ export default function AdminUsersPage() {
                   <select
                     className="form-input text-sm py-1.5 pr-8 flex-1 min-w-[130px]"
                     value={user.role}
-                    onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                    disabled={user.isCurrentUser || !!savingId}
+                    onChange={(e) => void updateAccess(user.id, { role: e.target.value })}
                   >
                     {ROLES.map((r) => (
                       <option key={r.value} value={r.value}>
@@ -479,6 +513,7 @@ export default function AdminUsersPage() {
                       </option>
                     ))}
                   </select>
+                  {packingToggle(user)}
                   {user.role === 'PARTNER' && (
                     <Link
                       href={`/admin/partners/${user.id}`}
@@ -571,7 +606,8 @@ export default function AdminUsersPage() {
                         <select
                           className="form-input text-sm py-1.5 pr-8 min-w-[130px] w-full max-w-[180px]"
                           value={user.role}
-                          onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                          disabled={user.isCurrentUser || !!savingId}
+                          onChange={(e) => void updateAccess(user.id, { role: e.target.value })}
                         >
                           {ROLES.map((r) => (
                             <option key={r.value} value={r.value}>
@@ -579,6 +615,7 @@ export default function AdminUsersPage() {
                             </option>
                           ))}
                         </select>
+                        {packingToggle(user)}
                       </td>
                       {(roleFilter === 'PARTNER' || users.some((u) => u.role === 'PARTNER')) && (
                         <>

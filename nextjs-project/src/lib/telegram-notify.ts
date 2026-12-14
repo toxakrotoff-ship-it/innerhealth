@@ -522,3 +522,13 @@ export async function notifyTelegramPasswordResetForUser(payload: {
 
   return delivered
 }
+
+/** Only administrators linked to the Inner storefront. */
+export async function sendPackingTelegram(text: string) {
+  const token = await settingsService.getTelegramBotToken({ brandId: 'inner' })
+  if (!token) return 0
+  const ids = await userService.getAdminTelegramChatIds('inner')
+  let sent = 0
+  for (const id of ids) if (await sendMessage(token, id, escapeHtml(text)).catch(() => null)) sent++
+  return sent
+}

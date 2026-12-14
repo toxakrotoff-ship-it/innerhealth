@@ -14,6 +14,8 @@ export async function requireUserPageSession(options?: RequireUserPageSessionOpt
     redirect('/login')
   }
 
+  if (session.user.role === 'PACKER') redirect('/packing')
+
   const allowedRoles = ['USER', 'PARTNER', 'ADMIN', 'WRITER']
   if (!allowedRoles.includes(session.user.role ?? '')) {
     redirect('/')

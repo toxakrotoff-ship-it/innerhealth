@@ -6,6 +6,7 @@ import Button from '@/components/ui/button'
 import { useAdminBrand } from '@/app/admin/context/admin-brand'
 import { useAdminBasePath } from '@/app/admin/context/admin-base-path'
 import { getBrandDefinitions, type BrandId } from '@/lib/brand/brand'
+import { UnfStockPanel } from './unf-stock-panel'
 import {
   ONEC_STATUS_LABELS, OnecStatusBadge, OnecLoadError, OnecPagination, fieldClass,
   onecDate, onecErrorLabel, onecJson, onecOrderLabel, onecOperationLabel, useOnecData,
@@ -18,16 +19,23 @@ export default function OnecExchangePage() {
 }
 
 function OnecDashboard({ brand }: { brand: BrandId }) {
-  const [tab, setTab] = useState<'events' | 'products'>('events')
+  const [tab, setTab] = useState<'events' | 'products' | 'stock'>('events')
+  const [mapping, setMapping] = useState<{ query?: string; guid?: string }>({})
+  function openProducts(preset: typeof mapping) {
+    setMapping(preset)
+    setTab('products')
+  }
   return <div className="space-y-5">
     <div className="admin-page-header"><h1>Обмен с 1С</h1><p>{getBrandDefinitions().find(item => item.id === brand)?.label}. Витрину можно переключить в верхней панели.</p></div>
-    <p className="text-sm text-gray-600">Подключение к 1С ещё не настроено. События сохраняются в очереди; ручной повтор ставит задание в очередь.</p>
+    <p className="text-sm text-gray-600">Отправка заказов в 1С пока отключена. События сохраняются в очереди.</p>
     <div role="tablist" aria-label="Разделы обмена с 1С" className="flex flex-wrap gap-2">
       <Button id="onec-events-tab" role="tab" aria-selected={tab === 'events'} aria-controls="onec-events-panel" variant={tab === 'events' ? 'primary' : 'secondary'} onClick={() => setTab('events')}>Очередь обмена</Button>
-      <Button id="onec-products-tab" role="tab" aria-selected={tab === 'products'} aria-controls="onec-products-panel" variant={tab === 'products' ? 'primary' : 'secondary'} onClick={() => setTab('products')}>Соответствия товаров</Button>
+      <Button id="onec-products-tab" role="tab" aria-selected={tab === 'products'} aria-controls="onec-products-panel" variant={tab === 'products' ? 'primary' : 'secondary'} onClick={() => openProducts({})}>Соответствия товаров</Button>
+      {brand === 'inner' && <Button id="onec-stock-tab" role="tab" aria-selected={tab === 'stock'} aria-controls="onec-stock-panel" variant={tab === 'stock' ? 'primary' : 'secondary'} onClick={() => setTab('stock')}>Сверка склада</Button>}
     </div>
-    {tab === 'events' ? <div id="onec-events-panel" role="tabpanel" aria-labelledby="onec-events-tab"><EventsPanel brand={brand} /></div>
-      : <div id="onec-products-panel" role="tabpanel" aria-labelledby="onec-products-tab"><ProductsPanel brand={brand} /></div>}
+    {tab === 'events' && <div id="onec-events-panel" role="tabpanel" aria-labelledby="onec-events-tab"><EventsPanel brand={brand} /></div>}
+    {tab === 'products' && <div id="onec-products-panel" role="tabpanel" aria-labelledby="onec-products-tab"><ProductsPanel brand={brand} preset={mapping} /></div>}
+    {tab === 'stock' && brand === 'inner' && <div id="onec-stock-panel" role="tabpanel" aria-labelledby="onec-stock-tab"><UnfStockPanel openProducts={openProducts} /></div>}
   </div>
 }
 
@@ -75,12 +83,12 @@ function EventsPanel({ brand }: { brand: BrandId }) {
 interface ProductOption { id: string; title: string; sku: string | null }
 interface ProductLink { id: string; productId: string; externalId: string; product: { title: string; sku: string | null } }
 
-function ProductsPanel({ brand }: { brand: BrandId }) {
+function ProductsPanel({ brand, preset }: { brand: BrandId; preset: { query?: string; guid?: string } }) {
   const [page, setPage] = useState(1)
-  const [query, setQuery] = useState('')
-  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState(preset.query ?? '')
+  const [search, setSearch] = useState(preset.query ?? '')
   const [productId, setProductId] = useState('')
-  const [externalId, setExternalId] = useState('')
+  const [externalId, setExternalId] = useState(preset.guid ?? '')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

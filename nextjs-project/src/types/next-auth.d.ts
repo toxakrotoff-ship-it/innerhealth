@@ -3,7 +3,7 @@ import 'next-auth'
 declare module 'next-auth' {
   interface User {
     id?: string
-    /** USER | WRITER | ADMIN | PARTNER */
+    /** USER | WRITER | ADMIN | PARTNER | PACKER */
     role?: string
     mustChangePassword?: boolean
     isEmailVerified?: boolean
@@ -17,6 +17,7 @@ declare module 'next-auth' {
       name?: string | null
       image?: string | null
       role?: string
+      canPack?: boolean
       lastLogin?: string
       mustChangePassword?: boolean
       isEmailVerified?: boolean

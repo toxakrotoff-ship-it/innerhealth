@@ -459,3 +459,8 @@ export async function notifyMaxPasswordResetForUser(payload: {
 
   return delivered
 }
+
+export async function sendPackingMax(text: string) {
+  const ids = await userService.getAdminMaxUserIds('inner')
+  return sendToUsers(ids, escapeDeliveryMarkdown(text), { brandId: 'inner', sourceBrandId: 'inner' })
+}

@@ -8,6 +8,7 @@ interface HeaderProfileMenuProps {
   variant?: 'light' | 'dark'
   isAuthenticated: boolean
   role?: string
+  showPacking?: boolean
   adminHref?: string
 }
 
@@ -21,10 +22,11 @@ const profileButtonClass = {
   dark: 'text-gray-300 hover:text-white transition-colors min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] 2xl:min-h-[52px] 2xl:min-w-[52px] 3xl:min-h-[58px] 3xl:min-w-[58px] flex items-center justify-center shrink-0',
 } as const
 
-export function HeaderProfileMenu({ variant = 'light', isAuthenticated, role, adminHref = '/admin/inner' }: HeaderProfileMenuProps) {
+export function HeaderProfileMenu({ variant = 'light', isAuthenticated, role, showPacking, adminHref = '/admin/inner' }: HeaderProfileMenuProps) {
   const [isOpen, setIsOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
-  const isAdminUser = role === 'ADMIN' || role === 'WRITER'
+  const isAdminUser = role === 'ADMIN'
+  const title = isAdminUser ? 'Управление сайтом' : role === 'PACKER' ? 'Сборка заказов' : 'Личный кабинет'
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -68,8 +70,8 @@ export function HeaderProfileMenu({ variant = 'light', isAuthenticated, role, ad
         className={profileButtonClass[variant]}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label={isAdminUser ? 'Управление сайтом' : 'Личный кабинет'}
-        title={isAdminUser ? 'Управление сайтом' : 'Личный кабинет'}
+        aria-label={title}
+        title={title}
       >
         <ProfileGlyph />
       </button>
@@ -79,7 +81,13 @@ export function HeaderProfileMenu({ variant = 'light', isAuthenticated, role, ad
           className="absolute right-0 top-full z-50 mt-2 w-56 2xl:w-64 rounded-2xl border border-gray-200 bg-white p-2 2xl:p-3 shadow-xl"
           role="menu"
         >
-          {isAdminUser ? (
+          {showPacking && (
+            <a href="/packing" role="menuitem" onClick={() => setIsOpen(false)}
+              className="block rounded-xl px-3 py-2 text-sm text-gray-800 hover:bg-gray-100">
+              Сборка заказов
+            </a>
+          )}
+          {role === 'PACKER' ? null : isAdminUser ? (
             <>
               <Link
                 href={adminHref}

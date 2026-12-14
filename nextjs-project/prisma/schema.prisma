@@ -250,7 +250,115 @@ model CartItem {
   product   Product  @relation(fields: [productId], references: [id])
 }
 
+/// Test-only packing. Never persist the raw Data Matrix or its cryptographic tail.
+model UnfControl {
+  id String @id @default("inner")
+  packing Boolean @default(true)
+  onec Boolean @default(true)
+  checking Boolean @default(true)
+  fiscal Boolean @default(true)
+  alerts Boolean @default(false)
+  alertsSince DateTime?
+  changedBy String?
+  createdAt DateTime @default(now())
+}
+
+model UnfNotice {
+  id String @id
+  text String
+  status String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model UnfWork {
+  id String @id
+  number Int @unique @default(autoincrement())
+  practice Boolean @default(false)
+  sourceId String? @unique
+  source Order? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  ownerId String?
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  practiceItems Json?
+  problemItem String?
+  problemKind String?
+  createdAt DateTime @default(now())
+  events UnfTestEvent[]
+  completion UnfTestCompletion?
+  scans UnfTestScan[]
+  lines UnfTestLine[]
+}
+
+model UnfTestLine {
+  itemId   String    @id
+  guid     String
+  gtin     String
+  picked   Int       @default(0)
+  returned Int       @default(0)
+  workId   String
+  work     UnfWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  sourceItemId String? @unique
+  item     OrderItem? @relation(fields: [sourceItemId], references: [id], onDelete: Cascade)
+
+  @@index([workId])
+}
+
+model UnfTestEvent {
+  fingerprint String?
+  actor String?
+  title String?
+  orderId     String
+  version     Int
+  stage       String
+  adminId     String
+  label       String
+  failure     String?
+  itemId      String?
+  tail        String?
+  operationId String?
+  scanId      String?
+  createdAt   DateTime @default(now())
+  order       UnfWork  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, version])
+  @@index([createdAt])
+  @@index([fingerprint])
+}
+
+model UnfTestScan {
+  result      String    @default("offline")
+  acceptedAt  DateTime?
+  returned    Boolean   @default(false)
+  id          String    @id @default(uuid())
+  itemId      String
+  fingerprint String    @unique
+  gtin        String
+  tail        String
+  adminId     String
+  createdAt   DateTime  @default(now())
+  workId      String
+  work        UnfWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  sourceItemId String?
+  item        OrderItem? @relation(fields: [sourceItemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([workId])
+}
+
+model UnfTestCompletion {
+  contents   String?
+  saleId     String?   @unique
+  acceptedAt DateTime?
+  orderId    String   @id
+  adminId    String
+  finishedAt DateTime @default(now())
+  order      UnfWork  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
 model OrderItem {
+  unfTestLine     UnfTestLine?
+  unfTestScans    UnfTestScan[]
   id              String         @id @default(cuid())
   orderId         String
   productId       String
@@ -266,6 +374,7 @@ model OrderItem {
 }
 
 model Order {
+  unfWork             UnfWork?
   id                  String        @id @default(cuid())
   /// Короткий публичный номер заказа для UI/писем/уведомлений (не используется в связях БД)
   orderNumber         Int           @unique @default(autoincrement())
@@ -536,6 +645,8 @@ enum CheckoutEventType {
 }
 
 model User {
+  canPack Boolean @default(false)
+  unfWork UnfWork[]
   id                       String                    @id @default(cuid())
   email                    String                    @unique
   password                 String
@@ -1270,6 +1381,7 @@ model DailyFunnelStats {
 }
 
 enum Role {
+  PACKER
   USER
   WRITER
   ADMIN

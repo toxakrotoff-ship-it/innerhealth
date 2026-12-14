@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Inner Health stock against UNF hourly
+
+[Timer]
+OnCalendar=*-*-* *:07:00
+AccuracySec=30s
+Persistent=true
+Unit=innerhealth-unf.service
+
+[Install]
+WantedBy=timers.target

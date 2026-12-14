@@ -1,0 +1,16 @@
+[Unit]
+Description=Inner Health read-only UNF stock reconciliation
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/home/user1/.local/state/innerhealth-unf/credentials.json
+
+[Service]
+Type=oneshot
+User=user1
+UMask=0077
+ExecStart=/usr/bin/python3 -I /opt/innerhealth/ops/unf_reconcile.py run
+TimeoutStartSec=180
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/home/user1/.local/state/innerhealth-unf

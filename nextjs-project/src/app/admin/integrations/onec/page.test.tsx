@@ -135,3 +135,79 @@ describe('1C admin screens', () => {
     expect(screen.queryByRole('button', { name: 'Повторить обработку' })).not.toBeInTheDocument()
   })
 })
+
+const stockFixture = {
+  readiness: [
+    { days: 30, total: 18, pilot: 9, linked: 4, ready: 3, gifts: 1,
+      blockers: [{ title: 'Тестовый подарок', sku: 'gift', reason: 'Не определена маркировка', orders: 2 }],
+      gains: [{ titles: ['Сыр', 'Молоко'], extraOrders: 4 }], failures: [{ reason: 'Ответ потерян', count: 1 }] },
+    { days: 90, total: 45, pilot: 16, linked: 8, ready: 6, gifts: 4, blockers: [], gains: [], failures: [] },
+  ],
+  warehouse: 'Склад тестов', time: '2026-12-10T08:00:00Z', status: 'OK', stale: false,
+  rows: [
+    { title: 'Тестовое молоко', guid: 'abc', sku: 'milk', gtin: '04006381333931', marking: 'НеМаркируется',
+      physical: 33, allocated: 0, estimated: 32, difference: 20, flags: ['РАСХОЖДЕНИЕ'],
+      site: { id: 'a', title: 'Молоко', sku: 'sku-site', quantity: 12, reserved: 1, aged: 0, legacy: 8, trashed: 0, unexported: 0, review: 0 } },
+    { title: 'Тестовый сыр', guid: 'new-guid', sku: 'cheese', gtin: null, marking: null, physical: null, allocated: 0, estimated: null,
+      difference: null, flags: ['НЕТ ПРИВЯЗКИ'], first_seen: true, site: null },
+  ],
+  missing: [{ productId: 'b', sku: 'cocoa', title: 'Тестовое какао', orders: 2, units: 5 }],
+}
+
+describe('UNF dashboard', () => {
+  it('separates legacy orders, filters stock and opens explicit mapping without saving', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(response(page([]))).mockResolvedValueOnce(response(stockFixture))
+    render(wrap(<OnecExchangePage />))
+    fireEvent.click(screen.getByRole('tab', { name: 'Сверка склада' }))
+    expect(await screen.findByText('УНФ ИП · Склад тестов')).toBeVisible()
+    expect(screen.getByText(/Старые заказы.*8 шт/)).toBeVisible()
+    expect(screen.getByText('+20')).toBeVisible()
+    expect(screen.getByText('Не маркируется')).toBeVisible()
+    expect(screen.getByText('Новый')).toBeVisible()
+    expect(screen.getByText('Тестовое какао')).toBeInTheDocument()
+    const search = screen.getByLabelText('Поиск по складу')
+    fireEvent.change(search, { target: { value: 'SKU-SITE' } })
+    expect(screen.queryByText('Тестовый сыр')).toBeNull()
+    fireEvent.change(search, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: /Без привязки/ }))
+    expect(screen.queryByText('Тестовое молоко')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Подобрать товар сайта' }))
+    expect(await screen.findByLabelText('ID товара в 1С')).toHaveValue('new-guid')
+    expect(screen.getByRole('button', { name: 'Сохранить соответствие' })).toBeDisabled()
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method)).toBe(true)
+  })
+
+  it('separates overall coverage and pilot readiness, including gifts, suggested pairs and simulated failures', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(response(page([]))).mockResolvedValueOnce(response(stockFixture))
+    render(wrap(<OnecExchangePage />))
+    fireEvent.click(screen.getByRole('tab', { name: 'Сверка склада' }))
+    expect(await screen.findByText('9 из 18')).toBeVisible()
+    expect(screen.getByText('4 из 9')).toBeVisible()
+    expect(screen.getByText('3 из 9')).toBeVisible()
+    expect(screen.getByText(/из них с подарками · 1/)).toBeVisible()
+    fireEvent.click(screen.getByText(/Что мешает сборке/))
+    expect(screen.getByText('Не определена маркировка')).toBeVisible()
+    fireEvent.click(screen.getByText(/Какие привязки/))
+    expect(screen.getByText('Сыр + Молоко')).toBeVisible()
+    expect(screen.getByText('Заказов +4')).toBeVisible()
+    fireEvent.click(screen.getByText(/Ошибки учебных операций/))
+    expect(screen.getByText('Ответ потерян')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '90 дней' }))
+    expect(screen.getByText('16 из 45')).toBeVisible()
+    expect(screen.getByText('6 из 16')).toBeVisible()
+    expect(screen.queryByText('Ответ потерян')).toBeNull()
+    expect(screen.queryByText('Сыр + Молоко')).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns about stale snapshots and hides stock on Sprint Power', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(response(page([]))).mockResolvedValueOnce(response({ ...stockFixture, stale: true }))
+    const view = render(wrap(<OnecExchangePage />))
+    fireEvent.click(screen.getByRole('tab', { name: 'Сверка склада' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('устарел')
+    view.rerender(wrap(<OnecExchangePage />, 'sprint-power'))
+    await screen.findByText('Заказ №123')
+    expect(screen.queryByText('Сверка склада')).toBeNull()
+    expect(screen.queryByText('Тестовый сыр')).toBeNull()
+  })
+})

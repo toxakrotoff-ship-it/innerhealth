@@ -157,6 +157,14 @@ export async function applyRedirectIfMatched(request: Request): Promise<NextResp
 async function proxyHandler(request: Request) {
   const adminSecretPath = getAdminSecretPath()
   const pathname = new URL(request.url).pathname
+  if (pathname === '/packing' || pathname.startsWith('/packing/')) {
+    const requestHeaders = new Headers(request.headers)
+    requestHeaders.set('x-packing-page', '1')
+    const response = NextResponse.next({ request: { headers: requestHeaders } })
+    response.headers.set('Cache-Control', 'private, no-store')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    return response
+  }
   const redirectRes = await applyRedirectIfMatched(request)
   if (redirectRes) return redirectRes
 

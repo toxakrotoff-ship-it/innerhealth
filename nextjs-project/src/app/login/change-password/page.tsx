@@ -9,7 +9,8 @@ export default async function ChangePasswordPage() {
     redirect('/login')
   }
   if (!session.user.mustChangePassword) {
-    redirect('/admin')
+    if (session.user.role === 'PACKER' || (session.user.role === 'WRITER' && session.user.canPack)) redirect('/packing')
+    redirect(session.user.role === 'ADMIN' ? '/admin' : '/account')
   }
   return <ChangePasswordForm />
 }

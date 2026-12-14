@@ -60,6 +60,8 @@ export async function SiteHeader({ brandId }: { brandId: BrandId }) {
   if (!session && hasSessionCookie) hasInvalidSession = true
   
   const isAuthenticated = Boolean(session?.user?.id)
+  const showPacking = !isSprintTheme && (session?.user?.role === 'ADMIN' || session?.user?.role === 'PACKER' ||
+    (session?.user?.role === 'WRITER' && session.user.canPack === true))
 
   return (
     <>
@@ -85,6 +87,7 @@ export async function SiteHeader({ brandId }: { brandId: BrandId }) {
             variant={isSprintTheme ? 'dark' : 'light'}
             isAuthenticated={isAuthenticated}
             role={session?.user?.role}
+            showPacking={showPacking}
             adminHref={adminHref}
             logoText={siteConfig.logoText}
             logoImageSrc={isSprintTheme ? '/images/sprint-power/sprint-power-hero-logo.png' : undefined}
@@ -153,6 +156,7 @@ export async function SiteHeader({ brandId }: { brandId: BrandId }) {
                 variant={isSprintTheme ? 'dark' : 'light'}
                 isAuthenticated={isAuthenticated}
                 role={session?.user?.role}
+                showPacking={showPacking}
                 adminHref={adminHref}
               />
             </div>

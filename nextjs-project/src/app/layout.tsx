@@ -141,7 +141,7 @@ export default async function RootLayout({
     hostBrandId === 'inner' || hostBrandId === 'sprint-power'
       ? METRIKA_COUNTER_ID_BY_BRAND[hostBrandId]
       : null
-  const shouldRenderMetrika = metrikaCounterId !== null
+  const shouldRenderMetrika = metrikaCounterId !== null && !headerStore.has('x-packing-page')
   const metrikaInitOptions =
     hostBrandId === 'sprint-power'
       ? 'ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true'

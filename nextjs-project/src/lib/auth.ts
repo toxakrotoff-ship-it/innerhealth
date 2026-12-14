@@ -97,13 +97,14 @@ export const authOptions = {
       if (!user) {
         return { ...session, user: null as unknown as typeof session.user }
       }
-      if ((token.sessionVersion as number | undefined) !== user.sessionVersion) {
+      if (token.sessionVersion !== user.sessionVersion || token.role !== user.role) {
         return { ...session, user: null as unknown as typeof session.user }
       }
       if (session.user) {
         session.user.id = userId
         session.user.email = token.email as string
-        session.user.role = token.role as string
+        session.user.role = user.role
+        session.user.canPack = user.role === 'WRITER' && user.canPack
         session.user.mustChangePassword = user.mustChangePassword
         session.user.isEmailVerified = Boolean(user.emailVerifiedAt)
         session.user.sessionVersion = user.sessionVersion

@@ -23,3 +23,5 @@ scripts/generate-favicon.mjs
 **/*.test.*
 **/__tests__
 **/.next
+
+.unf-reports/

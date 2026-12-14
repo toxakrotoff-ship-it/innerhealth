@@ -17,12 +17,15 @@ import * as partnerService from '@/services/partner.service';
 const PASSWORD_LENGTH = 14;
 const PASSWORD_CHARS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-const VALID_ROLES = ['USER', 'WRITER', 'ADMIN', 'PARTNER'] as const;
+const VALID_ROLES = ['USER', 'WRITER', 'ADMIN', 'PARTNER', 'PACKER'] as const;
 
 const postUserSchema = z.object({
   email: z.string().email().transform((s) => s.trim().toLowerCase()),
   name: z.string().max(255).transform((s) => s.trim() || null).nullable().optional(),
   role: z.enum(VALID_ROLES).default('USER'),
+  canPack: z.boolean().optional(),
+}).refine((u) => u.canPack === undefined || u.role === 'WRITER', {
+  message: 'Отдельное право на сборку доступно только редактору',
 });
 
 function generatePassword(): string {
@@ -54,6 +57,8 @@ export async function GET(request: Request) {
           email: u.email,
           name: u.name,
           role: u.role,
+          canPack: u.role === Role.WRITER && u.canPack,
+          isCurrentUser: u.id === session.user.id,
           createdAt: u.createdAt.toISOString(),
           lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
         };
@@ -127,6 +132,7 @@ export async function POST(request: Request) {
       password: hashedPassword,
       name: name ?? undefined,
       role: role as Role,
+      canPack: body.canPack,
       mustChangePassword: true,
     });
 
@@ -147,6 +153,7 @@ export async function POST(request: Request) {
       email: user.email,
       name: user.name,
       role: user.role,
+      canPack: user.canPack,
       createdAt: user.createdAt.toISOString(),
       emailSent: emailResult.ok,
       emailError: emailResult.ok ? undefined : emailResult.error,

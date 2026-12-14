@@ -5,21 +5,13 @@ import type { BrandId } from '@/lib/brand/brand';
 import { resolveDbBrand } from '@/lib/brand/brand-db';
 
 /** Find user by id (for session callback). */
-export async function findUserById(
-  id: string,
-  select?: {
-    id: true;
-    mustChangePassword: true;
-    name: true;
-    lastName: true;
-    emailVerifiedAt: true;
-    sessionVersion: true;
-  }
-) {
+export async function findUserById(id: string) {
   return prisma.user.findUnique({
     where: { id },
-    select: select ?? {
+    select: {
       id: true,
+      role: true,
+      canPack: true,
       mustChangePassword: true,
       name: true,
       lastName: true,
@@ -112,6 +104,7 @@ export async function getUsersForAdmin(role?: Role) {
       role: true,
       createdAt: true,
       lastLoginAt: true,
+      canPack: true,
       partnerIncomeBase: true,
     },
     orderBy: { createdAt: 'desc' },
@@ -126,6 +119,7 @@ export async function createUser(params: {
   lastName?: string | null;
   phone?: string | null;
   role: Role;
+  canPack?: boolean;
   mustChangePassword?: boolean;
 }) {
   return prisma.user.create({
@@ -136,6 +130,7 @@ export async function createUser(params: {
       lastName: params.lastName ?? undefined,
       phone: params.phone ?? undefined,
       role: params.role,
+      canPack: params.role === 'WRITER' && params.canPack === true,
       mustChangePassword: params.mustChangePassword ?? false,
     },
     select: {
@@ -143,19 +138,34 @@ export async function createUser(params: {
       email: true,
       name: true,
       role: true,
+      canPack: true,
       createdAt: true,
     },
   });
 }
 
-/** Update user (name, role, password, 2FA, profile, etc.). */
+/** Role changes invalidate older sessions. Grant edits apply only to a current writer. */
+export async function updateUserForAdmin(
+  id: string,
+  { name, role, canPack }: { name?: string | null; role?: Role; canPack?: boolean }
+) {
+  return prisma.user.update({
+    where: { id, ...(canPack !== undefined && { role: 'WRITER' as const }) },
+    data: {
+      name,
+      ...(role !== undefined ? { role, canPack: false, sessionVersion: { increment: 1 } } : { canPack }),
+    },
+    select: { id: true, email: true, name: true, role: true, canPack: true, createdAt: true },
+  });
+}
+
+/** Update user (name, password, 2FA, profile, etc.). */
 export async function updateUser(
   id: string,
   data: {
     name?: string | null;
     lastName?: string | null;
     phone?: string | null;
-    role?: Role;
     password?: string;
     mustChangePassword?: boolean;
     twoFactorEnabled?: boolean;

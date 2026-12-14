@@ -43,8 +43,8 @@ export default function ChangePasswordForm() {
       const data = (await res.json()) as { message?: string; error?: string }
       if (res.ok) {
         setStatusForm('success')
-        setMessage(data.message ?? 'Пароль изменён. Перенаправление в админ-панель…')
-        setTimeout(() => router.push('/admin'), 1500)
+        setMessage(data.message ?? 'Пароль изменён. Войдите с новым паролем.')
+        setTimeout(() => router.replace('/login'), 1500)
       } else {
         setStatusForm('error')
         setMessage(data.error ?? 'Ошибка')

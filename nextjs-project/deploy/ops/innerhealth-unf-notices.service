@@ -1,0 +1,11 @@
+[Unit]
+Description=Inner Health training packing notifications
+After=docker.service
+
+[Service]
+Type=oneshot
+User=user1
+WorkingDirectory=/opt/innerhealth/nextjs-project
+ExecStart=/usr/bin/docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/cron/unf-notices',{method:'POST',headers:{'x-cron-token':process.env.UNF_NOTICE_TOKEN}}).then(async r=>{if(!r.ok)throw Error(String(r.status));console.log(await r.json())})"
+TimeoutStartSec=150
+NoNewPrivileges=yes

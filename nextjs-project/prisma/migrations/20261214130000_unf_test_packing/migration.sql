@@ -1,0 +1,16 @@
+CREATE TABLE "UnfTestScan" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "itemId" TEXT NOT NULL REFERENCES "OrderItem"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "fingerprint" TEXT NOT NULL UNIQUE,
+    "gtin" TEXT NOT NULL,
+    "tail" TEXT NOT NULL,
+    "adminId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX "UnfTestScan_itemId_idx" ON "UnfTestScan"("itemId");
+
+CREATE TABLE "UnfTestCompletion" (
+    "orderId" TEXT NOT NULL PRIMARY KEY REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "adminId" TEXT NOT NULL,
+    "finishedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
