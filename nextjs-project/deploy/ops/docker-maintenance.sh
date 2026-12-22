@@ -48,4 +48,15 @@ else
 fi
 python3 "${SCRIPT_DIR}/docker-retention.py" backups "${ARGS[@]}"
 
+# Run after the database backup. Never run cleanup as root inside the writable uploads tree.
+exec 8>>/run/lock/innerhealth-pvz-publication.lock
+if flock -n -x 8; then
+  PVZ_ARGS=()
+  if [ "${1:-}" != "--dry-run" ]; then PVZ_ARGS+=(--apply); fi
+  nice -n 19 ionice -c3 setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs \
+    python3 -IB "${SCRIPT_DIR}/pvz-retention.py" "${PVZ_ARGS[@]}"
+else
+  log "PVZ synchronization in progress; skipping snapshot cleanup"
+fi
+
 log "docker-maintenance: done"

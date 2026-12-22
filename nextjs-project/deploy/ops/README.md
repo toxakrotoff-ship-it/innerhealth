@@ -36,7 +36,7 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 
 ### Что ставится в crontab
 
-Все три строки помечаются маркером `# innerhealth-ops` и при повторных запусках
+Строки помечаются маркером `# innerhealth-ops` и при повторных запусках
 переустанавливаются (старые удаляются, не дублируются).
 
 ```cron
@@ -46,6 +46,7 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 * * * * * SITE_URL="…" YOOKASSA_POLL_TOKEN="…" /opt/innerhealth/ops/yookassa-poll.sh # innerhealth-ops
 */5 * * * * SITE_URL="…" CHECKOUT_ABANDON_SCAN_TOKEN="…" /opt/innerhealth/ops/checkout-abandon-scan.sh # innerhealth-ops
 30 2 * * * SITE_URL="…" CDEK_CACHE_SYNC_TOKEN="…" /opt/innerhealth/ops/cdek-cache-sync.sh # innerhealth-ops
+15 4 * * * PROJECT_DIR="/opt/innerhealth/nextjs-project" /opt/innerhealth/ops/ozon-points-sync.sh # innerhealth-ops
 ```
 
 `checkout-abandon-scan.sh` помечает зависшие checkout-сессии (незавершённые оформления,
@@ -88,11 +89,11 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 В 03:30 по времени сервера (`Europe/Moscow` на production) существующий
 `docker-maintenance.sh` выполняет очистку и создаёт резервную копию БД:
 
-- Для `nextjs-project-app` и `nextjs-project-bot` сохраняет текущие образы и два
+- Для `nextjs-project-app`, `nextjs-project-bot` и `nextjs-project-migrator` сохраняет текущие образы и два
   последних различных образа для отката каждого сервиса, упорядоченных по времени
-  создания. `latest`, образы любых существующих контейнеров, migrator и чужие
+  создания. `latest`, образы любых существующих контейнеров и чужие
   репозитории сохраняются. Для старых образов удаляются только конкретные теги,
-  без `--force`.
+  без `--force`. Если у мигратора отсутствует тег `latest`, его образы остаются на месте.
 - Удаляет ненужные образы без тегов старше суток и весь неиспользуемый кеш сборки
   Docker. Первая сборка после ночной очистки будет дольше.
 - Создаёт custom-format `pg_dump` из `nextjs-project-db-1`, проверяет оглавление
@@ -105,14 +106,30 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
   восстановление в отдельную БД.
 
 `deploy.sh` и `deploy-quick.sh` перед сборкой сохраняют текущие образы приложения и
-ботов под тегами `rollback-<image-id>`, чтобы следующий деплой не потерял историю
-для отката. Деплой и ежедневная очистка используют общий `flock` на
+ботов под тегами `rollback-<image-id>`. Для одноразового мигратора тег отката
+создаётся по ID `nextjs-project-migrator:latest` даже без контейнера. Деплой и ежедневная очистка используют общий `flock` на
 `/opt/innerhealth/.docker-ops.lock`: очистка пропускает запуск во время деплоя,
 деплой при занятой блокировке просит повторить запуск позже. Аварийная очистка
 при нехватке места использует то же правило двух образов.
 
-Скрипты не удаляют контейнеры, сети, volumes или uploads. Если защищённые данные
-продолжат расти, остаётся действующий мониторинг диска.
+После резервного копирования `pvz-retention.py` проверяет публикации СДЭК и Ozon
+обеих витрин. В `public/uploads` очистка затрагивает только файлы версий
+`cdek-pvz/regions/<sha256>/<регион>.json` и
+`ozon-pvz/{inner,sprint-power}/cities/<sha256>/<ключ города>.json`.
+Сохраняются все файлы из текущих манифестов независимо от возраста и все
+файлы за последние 30 дней по mtime. У остальных проверяется соответствие
+содержимого хешу каталога. После удаления убирается только опустевший каталог версии.
+При ошибке проверки любого манифеста, отсутствии действующего файла или публикации
+старше 48 часов очистка не начинается. Перед удалением проверяются неизменность
+манифеста и идентичность файла. Изменение останавливает дальнейшую очистку.
+
+Синхронизации СДЭК и Ozon держат разделяемую блокировку
+`/run/lock/innerhealth-pvz-publication.lock`. Ротация требует исключительную
+блокировку и пропускает запуск при занятой блокировке. Она выполняется с низким
+приоритетом от UID 1001 (пользователь приложения) через `setpriv`.
+Ручной просмотр только ПВЗ без удаления доступен через
+`python3 -IB /opt/innerhealth/ops/pvz-retention.py`. Для автоматического удаления
+флаг `--apply` передаёт штатный скрипт обслуживания.
 
 Ручная проверка без удаления и создания дампа:
 
@@ -124,7 +141,7 @@ sudo /opt/innerhealth/ops/docker-maintenance.sh --dry-run
 Логи: `journalctl -t innerhealth-ops`.
 Пути можно переопределить переменными `BACKUP_DIR`, `LEGACY_BACKUP_DIR`,
 `DB_CONTAINER`, `DOCKER_OPS_LOCK_FILE` (последняя должна совпадать у деплоя и cron).
-Установщик копирует также `docker-retention.py`; нужны `python3` и `flock`.
+Установщик копирует `docker-retention.py` и `pvz-retention.py`. Нужны `python3`, `flock`, `ionice` и `setpriv`.
 Проверки правил удаления: `python3 -B -m unittest discover -s deploy/ops -p 'test_*.py'`.
 
 ### Тонкая настройка

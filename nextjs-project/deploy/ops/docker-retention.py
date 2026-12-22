@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 
-REPOSITORIES = ("nextjs-project-app", "nextjs-project-bot")
+MIGRATOR = "nextjs-project-migrator"
+REPOSITORIES = ("nextjs-project-app", "nextjs-project-bot", MIGRATOR)
 KEEP = 2
 
 
@@ -65,6 +66,11 @@ def plan_images(images, referenced):
              if any(image_repository(tag) == repository for tag in image["RepoTags"])),
             key=lambda image: (image["Created"], image["Id"]), reverse=True,
         )
+        if repository == MIGRATOR and not any(
+            f"{MIGRATOR}:latest" in (image.get("RepoTags") or []) for image in images
+        ):
+            # No running container identifies the current one-shot migrator.
+            keep.update(image["Id"] for image in ordered)
         keep.update(image["Id"] for image in ordered[:KEEP])
     return [image for image in candidates.values() if image["Id"] not in keep]
 
@@ -75,7 +81,7 @@ def prune_images(dry_run):
     for image in plan_images(images, referenced_images()):
         # Recheck after planning; no force, no global image/container/volume prune.
         current = inspect_images([image["Id"]])[0]
-        if not removable(current, referenced_images()):
+        if set(current.get("RepoTags") or []) != set(image["RepoTags"]) or not removable(current, referenced_images()):
             log(f"KEEP changed/in-use image {image['Id']}")
             continue
         for tag in current["RepoTags"]:
@@ -90,7 +96,12 @@ def prune_images(dry_run):
 def snapshot_images():
     # Call under the deployment lock, BEFORE building/replacing :latest.
     # Use each container's actual ID even if a manual build has moved :latest.
-    for identifier, configured_image in sorted(set(map(tuple, container_images()))):
+    sources = set(map(tuple, container_images()))
+    latest = f"{MIGRATOR}:latest"
+    for identifier in docker("image", "ls", "--quiet", "--no-trunc", latest,
+                             capture_output=True, text=True).stdout.split():
+        sources.add((identifier, latest))
+    for identifier, configured_image in sorted(sources):
         repository = image_repository(configured_image)
         if repository in REPOSITORIES:
             tag = f"{repository}:rollback-{identifier.split(':')[1][:12]}"

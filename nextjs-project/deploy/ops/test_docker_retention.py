@@ -23,7 +23,7 @@ class ImageRetentionTests(unittest.TestCase):
             ("sha256:db00000000000000", "postgres:16-alpine"),
         ]), patch.object(retention, "docker") as docker:
             retention.snapshot_images()
-        docker.assert_called_once_with("image", "tag", "sha256:abcdef1234560000",
+        docker.assert_called_with("image", "tag", "sha256:abcdef1234560000",
                                        "nextjs-project-app:rollback-abcdef123456")
 
     def test_keeps_two_distinct_rollbacks_plus_latest_referenced_and_other_repositories(self):
@@ -44,6 +44,25 @@ class ImageRetentionTests(unittest.TestCase):
         ]
         planned = retention.plan_images(images, {"live", "stopped", "bot-live", "db"})
         self.assertEqual({item["Id"] for item in planned}, {"old", "b3"})
+
+    def test_one_shot_migrator_gets_rollback_tag_even_without_a_container(self):
+        with patch.object(retention, "container_images", return_value=[]), patch.object(retention, "docker") as docker:
+            docker.return_value.stdout = "sha256:fedcba0987654321\n"
+            retention.snapshot_images()
+            self.assertEqual(docker.call_args_list[0].args[-1], "nextjs-project-migrator:latest")
+            docker.assert_called_with("image", "tag", "sha256:fedcba0987654321",
+                                      "nextjs-project-migrator:rollback-fedcba098765")
+
+    def test_migrator_retention_requires_latest_and_preserves_two_distinct_images(self):
+        repo = "nextjs-project-migrator"
+        images = [image("a", "2026-12-10", f"{repo}:old"),
+                  image("b", "2026-12-15", f"{repo}:previous"),
+                  image("c", "2026-12-20", f"{repo}:another", f"{repo}:alias"),
+                  image("d", "2026-12-01", f"{repo}:in-use"),
+                  image("e", "2026-11-01", f"{repo}:saved", "foreign:copy")]
+        self.assertEqual(retention.plan_images(images, {"d"}), [])
+        images.append(image("f", "2026-12-22", f"{repo}:latest", f"{repo}:release"))
+        self.assertEqual(retention.plan_images(images, {"d"}), [images[0]])
 
     def test_dry_run_cannot_delete_tags(self):
         images = [image(str(i), f"2026-10-{i:02}", f"nextjs-project-app:before-{i}") for i in range(1, 5)]

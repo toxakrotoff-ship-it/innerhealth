@@ -38,6 +38,10 @@ require_env() {
 require_env "SITE_URL" "$SITE_URL"
 require_env "CDEK_CACHE_SYNC_TOKEN" "$CDEK_CACHE_SYNC_TOKEN"
 
+# Publishers can run together. Cleanup takes the exclusive lock.
+exec 8>>/run/lock/innerhealth-pvz-publication.lock
+flock -s -w 300 8
+
 URL="${SITE_URL%/}/api/cron/cdek-cache-sync"
 
 # --max-time 1800 (30 минут) — с запасом на ретраи по всем регионам/городам.

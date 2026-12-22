@@ -160,6 +160,7 @@ log "Creating ${TARGET_SCRIPTS_DIR}..."
 mkdir -p "${TARGET_SCRIPTS_DIR}"
 
 log "Copying scripts (overwrite)..."
+install -m 0755 "${OPS_SRC}/pvz-retention.py" "${TARGET_SCRIPTS_DIR}/pvz-retention.py"
 install -m 0755 "${OPS_SRC}/docker-maintenance.sh" "${TARGET_SCRIPTS_DIR}/docker-maintenance.sh"
 install -m 0755 "${OPS_SRC}/docker-retention.py" "${TARGET_SCRIPTS_DIR}/docker-retention.py"
 install -m 0755 "${OPS_SRC}/vps-monitor.sh"        "${TARGET_SCRIPTS_DIR}/vps-monitor.sh"

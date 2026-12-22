@@ -18,6 +18,10 @@ if ! flock -n 9; then
   exit 0
 fi
 
+# Publishers can run together. Cleanup takes the exclusive lock.
+exec 8>>/run/lock/innerhealth-pvz-publication.lock
+flock -s -w 300 8
+
 cd "${PROJECT_DIR}"
 log "refresh started"
 docker compose exec -T app node <<'JS'
