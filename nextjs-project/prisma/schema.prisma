@@ -1069,7 +1069,16 @@ model PartnershipLead {
   @@index([brand, createdAt])
 }
 
-/// B2B заявки на получение оптовых прайс-листов.
+/// Publish all prices, stock and presentation as one version. Null items use the bundled v37 seed.
+model WholesaleCatalog {
+  brand        String   @id
+  version      Int      @default(0)
+  items        Json?
+  presentation String?
+  updatedAt    DateTime @default(now()) @updatedAt
+}
+
+/// B2B requests for price lists or specific wholesale goods.
 model B2bLead {
   id        String   @id @default(cuid())
   brand     String   @default("inner")
@@ -1078,6 +1087,9 @@ model B2bLead {
   phone     String
   format    String?
   city      String?
+  /// Snapshot of wholesale lines and total in rubles, without delivery. Null for price list requests.
+  orderItems Json?
+  orderTotal Int?
   createdAt DateTime @default(now())
 
   @@index([brand, createdAt])

@@ -9,8 +9,13 @@ vi.mock('@/lib/rate-limit', () => ({
   getClientIdentifier: vi.fn(() => 'test-client'),
 }))
 
+vi.mock('@/services/wholesale.service', async () => {
+  const { initialCatalog } = await import('@/lib/wholesale/catalog')
+  return { readWholesaleCatalog: vi.fn(async () => ({version: 3, items: initialCatalog, presentation: null})) }
+})
+
 vi.mock('@/services/b2b.service', () => ({
-  createB2bLead: vi.fn(),
+  createB2bLead: vi.fn(async () => ({id:'test-lead'})),
 }))
 
 vi.mock('@/lib/telegram-notify', () => ({
@@ -147,3 +152,51 @@ describe('request and repeat limits', () => {
     })}))
     expect(response.status).toBe(400)
  })
+
+describe('wholesale catalog', () => {
+  const line = { id: 'beef-105', price: 700, quantity: 3, title:'Говяжий бульон · 105 г' }
+  const submit = (orderItems: unknown, host = 'innerhealth.ru') =>
+    POST(new Request(`https://${host}/api/b2b`, {
+      method: 'POST', headers: { host },
+      body: JSON.stringify({
+        name: 'Анна Иванова', phone: '+79991234567', email: 'user@gmail.com',
+        format: 'Специалист', formStartedAt: Date.now() - 5000, website: '',
+        orderItems, orderTotal: 1,
+      }),
+    }))
+
+  beforeEach(() => vi.clearAllMocks())
+
+  it('stores the server quote and notifies with the same total', async () => {
+    const res = await submit([line, { id: 'lemon-90', quantity: 2, price: 800, title:'Коллаген · Lemon Lime · 90 г' }])
+    expect(await res.json()).toEqual({ success: true, orderTotal: 3700 })
+    const { createB2bLead } = await import('@/services/b2b.service')
+    expect(createB2bLead).toHaveBeenCalledWith(expect.objectContaining({
+      orderTotal: 3700,
+      orderItems: [
+        { ...line, title: 'Говяжий бульон · 105 г', retail: 1400 },
+        { id: 'lemon-90', quantity: 2, price: 800, title: 'Коллаген · Lemon Lime · 90 г', retail: 1600 },
+      ],
+    }), 'inner', 3)
+    const { notifyTelegramForm } = await import('@/lib/telegram-notify')
+    expect(notifyTelegramForm).toHaveBeenCalledWith(expect.objectContaining({
+      fields: expect.objectContaining({ Состав: expect.stringMatching(/Итого без доставки: 3\s700 ₽/) }),
+    }))
+  })
+
+  it.each([
+    [], [line, line], [{ ...line, price: 1 }], [{ ...line, id: 'unknown' }],
+    [line, { id: 'sticks-30', price: 1200, quantity: 1, title:'Пептиды костного бульона · 30 × 5 г' }],
+    ...[0, -1, 1.2, 10000, '2'].map(quantity => [{ ...line, quantity }]),
+  ].map(items => ({ items })))('rejects invalid selection %# in full', async ({ items }) => {
+    expect((await submit(items)).status).toBe(400)
+    const { createB2bLead } = await import('@/services/b2b.service')
+    expect(createB2bLead).not.toHaveBeenCalled()
+  })
+
+  it('does not accept catalog orders on Sprint Power', async () => {
+    expect((await submit([line], 'sprintpower.ru')).status).toBe(400)
+    const { createB2bLead } = await import('@/services/b2b.service')
+    expect(createB2bLead).not.toHaveBeenCalled()
+  })
+})

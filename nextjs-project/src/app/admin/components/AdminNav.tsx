@@ -222,6 +222,7 @@ function getItemIsActive(
   if (itemPath === 'partners') {
     return pathname === `${prefix}partners` || pathname.startsWith(`${prefix}partners/`)
   }
+  if (itemPath === 'b2b') return pathname === `${prefix}b2b` || pathname.startsWith(`${prefix}b2b/`)
   if (itemPath === 'reviews') return pathname === `${prefix}reviews`
   if (itemPath === 'redirects') return pathname === `${prefix}redirects`
   if (itemPath === 'faq') return pathname === `${prefix}faq`

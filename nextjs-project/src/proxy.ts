@@ -157,6 +157,20 @@ export async function applyRedirectIfMatched(request: Request): Promise<NextResp
 async function proxyHandler(request: Request) {
   const adminSecretPath = getAdminSecretPath()
   const pathname = new URL(request.url).pathname
+  if (pathname.startsWith('/wholesale/v37/')) {
+    const response = addSecurityHeaders(request, NextResponse.next())
+    response.headers.set('X-Robots-Tag', 'noindex')
+    return response
+  }
+  if (pathname === '/b2b/catalog') {
+    const requestHeaders = new Headers(request.headers)
+    requestHeaders.set('x-wholesale-page', '1')
+    const response = addSecurityHeaders(request, NextResponse.next({ request: { headers: requestHeaders } }))
+    response.headers.set('Cache-Control', 'private, no-store')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return response
+  }
   if (pathname === '/packing' || pathname.startsWith('/packing/')) {
     const requestHeaders = new Headers(request.headers)
     requestHeaders.set('x-packing-page', '1')

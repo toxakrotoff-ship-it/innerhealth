@@ -1,4 +1,5 @@
 import 'server-only'
+import { orderSummary, type WholesaleLine } from '@/lib/wholesale/order'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { BrandId } from '@/lib/brand/brand'
@@ -288,6 +289,10 @@ export async function getAllLeadsForExport(
     name: l.name ?? '',
     email: l.email ?? '',
     phone: l.phone ?? '',
+    role: l.format ?? '',
+    address: l.city ?? '',
+    messageComment: Array.isArray(l.orderItems) && l.orderTotal != null
+      ? orderSummary(l.orderItems as WholesaleLine[], l.orderTotal) : '',
   }))
 
   const contactHelpRows: LeadExportRow[] = contactHelpLeads.map((l) => ({

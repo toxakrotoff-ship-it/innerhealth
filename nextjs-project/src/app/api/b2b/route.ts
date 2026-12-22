@@ -13,6 +13,9 @@ import {
 import * as b2bService from '@/services/b2b.service'
 import * as userService from '@/services/user.service'
 import { resolveBrandOrDefaultFromRequest } from '@/lib/brand/brand-request'
+import { readWholesaleCatalog } from '@/services/wholesale.service'
+import { quoteWholesaleOrder } from '@/lib/wholesale/catalog'
+import { orderSummary } from '@/lib/wholesale/order'
 
 const B2B_RATE_LIMIT = 3
 const B2B_RATE_WINDOW_MS = 10 * 60 * 1000
@@ -73,6 +76,16 @@ export async function POST(request: Request) {
       (body.format != null && (typeof body.format !== 'string' || body.format.length > 120))
     ) return NextResponse.json({ error: 'Проверьте тип и длину полей формы.' }, { status: 400 })
 
+    const hasOrder = 'orderItems' in body
+    const catalog = hasOrder && brandId === 'inner' ? await readWholesaleCatalog() : null
+    const order = catalog ? quoteWholesaleOrder(body.orderItems, catalog.items) : null
+    if (hasOrder && !order) {
+      return NextResponse.json(
+        { error: 'Проверьте состав заявки. Обновите каталог, чтобы уточнить цены и наличие.' },
+        { status: 400 }
+      )
+    }
+
     const name =
       typeof body.name === 'string' ? sanitizeHumanName(body.name.trim()) : ''
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
@@ -132,16 +145,24 @@ export async function POST(request: Request) {
       )
     }
 
-    await b2bService.createB2bLead({ name, email, phone, format, city: city || null }, brandId)
+    const lead = { name, email, phone, format, city: city || null, ...order }
+    if (catalog) {
+      const saved = await b2bService.createB2bLead(lead, brandId, catalog.version)
+      if (!saved) return NextResponse.json({ error: 'Прайс изменился. Обновите каталог и проверьте заявку.' }, { status: 409 })
+    } else {
+      await b2bService.createB2bLead(lead, brandId)
+    }
+    const summary = order ? orderSummary(order.orderItems, order.orderTotal) : undefined
 
     const formNotifyPayload = {
-      formName: 'B2B — заявка на оптовый прайс',
+      formName: order ? 'B2B — оптовая заявка' : 'B2B — заявка на оптовый прайс',
       fields: {
         Имя: name,
         'Формат сотрудничества': format,
         ...(city ? { Город: city } : {}),
         Email: email,
         Телефон: phone,
+        ...(summary ? { Состав: summary.length > 2200 ? `Итого без доставки: ${order.orderTotal} ₽. Полный состав в разделе B2B.` : summary } : {}),
       },
       brandId,
     } as const
@@ -149,10 +170,10 @@ export async function POST(request: Request) {
     after(() => notifyMaxForm(formNotifyPayload))
     after(async () => {
       const adminEmails = await userService.getAdminNotificationEmails(brandId)
-      await sendB2bLeadNotification(adminEmails, { name, email, phone, format, city, brandId })
+      await sendB2bLeadNotification(adminEmails, { name, email, phone, format, city, brandId, summary })
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json(order ? { success: true, orderTotal: order.orderTotal } : { success: true })
   } catch (e) {
     console.error('B2B API error:', e)
     return NextResponse.json(

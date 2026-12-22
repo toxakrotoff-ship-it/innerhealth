@@ -1269,6 +1269,7 @@ export interface B2bLeadEmailPayload {
   phone: string
   format?: string
   city?: string
+  summary?: string
   brandId?: BrandId
 }
 
@@ -1306,15 +1307,17 @@ export async function sendB2bLeadNotification(
   })
 
   const storefront = labelForBrandEmail(payload.brandId)
-  const subject = `Новая заявка на оптовый прайс — ${storefront}`
+  const heading = payload.summary ? 'Новая оптовая заявка' : 'Новая заявка на оптовый прайс'
+  const subject = `${heading} — ${storefront}`
   const text = [
-    'Новая заявка на оптовый B2B-прайс',
+    heading,
     `Витрина: ${storefront}`,
     `Имя: ${payload.name}`,
     ...(payload.format ? [`Формат сотрудничества: ${payload.format}`] : []),
     ...(payload.city ? [`Город: ${payload.city}`] : []),
     `Email: ${payload.email}`,
     `Телефон: ${payload.phone}`,
+    ...(payload.summary ? ['', payload.summary] : []),
   ].join('\n')
   const html = `
 <!DOCTYPE html>
@@ -1331,7 +1334,7 @@ export async function sendB2bLeadNotification(
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background-color:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
           <tr>
             <td style="padding:26px 28px;background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);text-align:center;">
-              <h1 style="margin:0;font-size:22px;line-height:1.2;font-weight:700;color:#ffffff;">Новая заявка на оптовый прайс</h1>
+              <h1 style="margin:0;font-size:22px;line-height:1.2;font-weight:700;color:#ffffff;">${heading}</h1>
               <p style="margin:8px 0 0;font-size:14px;color:#dbeafe;">${escapeHtml(storefront)}</p>
             </td>
           </tr>
@@ -1342,6 +1345,7 @@ export async function sendB2bLeadNotification(
               ${payload.city ? `<p style="margin:0 0 10px;font-size:14px;color:#374151;"><strong>Город:</strong> ${escapeHtml(payload.city)}</p>` : ''}
               <p style="margin:0 0 10px;font-size:14px;color:#374151;"><strong>Email:</strong> <a href="mailto:${escapeHtml(payload.email)}">${escapeHtml(payload.email)}</a></p>
               <p style="margin:0;font-size:14px;color:#374151;"><strong>Телефон:</strong> ${escapeHtml(payload.phone)}</p>
+              ${payload.summary ? `<p style="white-space:pre-wrap;">${escapeHtml(payload.summary)}</p>` : ''}
             </td>
           </tr>
         </table>

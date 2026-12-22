@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { isPlausibleHumanName, isPlausiblePhone } from '@/lib/security/public-form-abuse'
 import { validateEmail } from '@/lib/validations/contact'
+import { orderTotal, type WholesaleLine } from '@/lib/wholesale/order'
 import Button from '@/components/ui/button'
 import Input from '@/components/ui/input'
 
@@ -17,9 +18,14 @@ const B2B_FORMAT_OPTIONS = [
 interface B2bFormProps {
   isSprintTheme?: boolean
   successMessage: string
+  orderItems?: WholesaleLine[]
+  onSubmitted?: () => void
+  onPendingChange?: (pending: boolean) => void
 }
 
-export function B2bForm({ isSprintTheme = false, successMessage }: B2bFormProps) {
+export function B2bForm({
+  isSprintTheme = false, successMessage, orderItems, onSubmitted, onPendingChange,
+}: B2bFormProps) {
   const [name, setName] = useState('')
   const [format, setFormat] = useState('')
   const [city, setCity] = useState('')
@@ -43,6 +49,7 @@ export function B2bForm({ isSprintTheme = false, successMessage }: B2bFormProps)
       return
     }
     setStatus('loading')
+    onPendingChange?.(true)
     setErrorMessage('')
     try {
       const res = await fetch('/api/b2b', {
@@ -55,11 +62,13 @@ export function B2bForm({ isSprintTheme = false, successMessage }: B2bFormProps)
           email: email.trim(),
           phone: phone.trim(),
           website,
+          orderItems: orderItems?.map(({ id, quantity, price, title }) => ({ id, quantity, price, title })),
           formStartedAt: formStartedAt.current,
         }),
       })
-      const data = (await res.json()) as { error?: string } | { success?: boolean }
-      if (res.ok) {
+      const data = (await res.json()) as { error?: string; success?: boolean; orderTotal?: number }
+      if (res.ok && data.success && (!orderItems || data.orderTotal === orderTotal(orderItems))) {
+        onSubmitted?.()
         setStatus('success')
         setName('')
         setFormat('')
@@ -69,11 +78,13 @@ export function B2bForm({ isSprintTheme = false, successMessage }: B2bFormProps)
         setWebsite('')
       } else {
         setStatus('error')
-        setErrorMessage('error' in data ? data.error : 'Произошла ошибка')
+        setErrorMessage(data.error || 'Не удалось подтвердить отправку заявки.')
       }
     } catch {
       setStatus('error')
       setErrorMessage('Ошибка сети. Попробуйте позже.')
+    } finally {
+      onPendingChange?.(false)
     }
   }
 

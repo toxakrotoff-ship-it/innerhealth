@@ -1,0 +1,122 @@
+html:has(.wholesale-admin dialog[open]) {overflow:hidden}
+.wholesale-admin {
+  --line:1px solid #dfe5ec;
+  --muted:#57677d;
+  color:#172538;
+  font-size:14px;
+  line-height:1.45;
+  font-variant-numeric:tabular-nums;
+  max-width:1440px;
+  margin:auto;
+  container-type:inline-size;
+
+  .backlink,.textButton {color:#23598c; font-weight:600}
+  .backlink:hover,.textButton:hover {text-decoration:underline}
+  h1 {font-weight:700;font-size:clamp(24px,3vw,32px);letter-spacing:-.035em}
+  h2 {font-weight:650;font-size:21px}
+  p,small {color:var(--muted);font-weight:400}
+  .caption {margin-top:16px;font-size:13px}
+  .heading,.actions,.filters,.selection,.selection label,.product,.dialogHead,.change,.fileBox,.check,.checks label {
+    display:flex; align-items:center;gap:10px;
+  }
+  .heading,.filters,.selection,.actions {flex-wrap:wrap}
+  .heading {justify-content:space-between;margin:12px 0 24px;gap:16px}
+  button,.control,summary {cursor:pointer}
+  button:not(.textButton,.product),.control {
+    display:inline-flex;justify-content:center;align-items:center;
+    font-size:13px;font-weight:600;padding:10px 14px;background:white;
+    border-radius:10px;border:1px solid #ccd5e0;min-height:40px;
+  }
+  button:disabled {opacity:.5;cursor:default}
+  button.primary:not(.textButton,.product),button.mass:enabled {color:white;background:#173b5c;border-color:#173b5c}
+  button:enabled:hover,.control:hover {filter:brightness(.94)}
+  input:not([type=checkbox]),select,textarea {
+    display:block; min-width:0; max-width:100%; width:100%; border:1px solid #cad4df;
+    background:white;border-radius:9px; padding:10px; color:#142333;font-size:14px;font-weight:400;
+  }
+  input[type=checkbox] {width:17px; height:17px; cursor:pointer;accent-color:#1e5684}
+  input[type=file]::file-selector-button {cursor:pointer;background:#e7eef5;padding:5px 8px;border-radius:6px;margin-right:8px}
+  :focus-visible {outline:2px solid #3b81ae;outline-offset:2px}
+  .tableCard {background:white;border:var(--line);border-radius:16px;overflow:clip}
+  .filters {padding:18px 20px}
+  .filters input:not([type=checkbox]) {flex:1 1 220px}
+  .filters select {width:auto}
+  .selection {padding:10px 20px 16px;font-size:13px;gap:12px}
+  .selection label {cursor:pointer;gap:14px}
+  .mass {margin-left:auto}
+  .gridRow {display:grid;grid-template-columns:18px minmax(170px,2.8fr) repeat(3,minmax(80px,1fr)) 106px 102px;
+    align-items:center;gap:12px;padding:13px 20px;border-top:var(--line);overflow-wrap:anywhere}
+  .titles {background:#f4f7fa;font-size:12px;font-weight:600;color:var(--muted)}
+  .gridRow[data-selected=true] {background:#eff7fe}
+  .product {text-align:left;font-weight:600;min-width:0}
+  .product:hover {color:#225d8d}
+  .preview {width:48px;height:48px;flex:none;object-fit:contain;display:grid;place-items:center;
+    border-radius:8px;background:#f3f1ec;color:#75324a}
+  .product small {display:block;margin-top:2px;font-size:13px}
+  .state {border-radius:20px;padding:5px 10px;font-size:12px;justify-self:start;font-weight:600}
+  .s1,.notice {color:#116247;background:#e0f4ea}
+  .s2 {color:#96420d;background:#fff1dd}
+  .s3 {color:#546377;background:#eef1f4}
+  .notice,[role=alert] {padding:12px 20px}
+  [role=alert] {background:#fff0ef;color:#982634;border-radius:8px}
+  dialog {position:fixed;inset:0;margin:auto;width:min(690px,96%);max-height:94dvh;border-radius:18px;
+    background:white;color:inherit;box-shadow:0 16px 64px #12253d40}
+  dialog::backdrop {background:#0e1d33a1}
+  form {display:flex;flex-direction:column;max-height:94dvh}
+  fieldset {min-width:0;overflow:auto;overscroll-behavior:contain;padding:20px 24px;display:flex;flex-direction:column;gap:16px}
+  fieldset>* {flex-shrink:0}
+  .dialogHead,.dialogFoot {padding:16px 24px;flex:none}
+  .dialogHead {border-bottom:var(--line);justify-content:space-between}
+  .dialogHead button {font-size:26px;line-height:1;width:30px}
+  .dialogFoot {border-top:var(--line)}
+  .dialogFoot [role=alert] {margin-bottom:12px}
+  .dialogFoot .actions {justify-content:flex-end}
+  .fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+  fieldset label {font-size:13px;font-weight:600}
+  fieldset label:not(.check)>:is(input:not([type=checkbox]),textarea,select) {margin-top:6px}
+  fieldset p {font-size:13px}
+  .checks {display:grid;align-content:center;gap:10px}
+  .fileBox {border:var(--line);border-radius:12px;padding:12px;gap:16px}
+  .fileBox .preview {height:88px;width:88px}
+  .fileBox div {min-width:0}
+  .fileBox p,.fileBox .check {margin-top:8px}
+  summary {font-weight:600;color:#23598c}
+  details>*+* {display:block;margin-top:12px}
+  .change {justify-content:space-between;flex-wrap:wrap;border-top:var(--line);padding-top:10px;overflow-wrap:anywhere}
+  .change span span {display:block}
+}
+@container (max-width:850px) {
+ .wholesale-admin {
+  .gridRow {grid-template-columns:18px repeat(3,minmax(0,1fr));gap:10px;padding:14px}
+  .product {grid-column:2/-1}
+  .titles {display:none}
+  .gridRow b {grid-column:2}
+  [data-label] {font-size:13px}
+  [data-label]::before {display:block;content:attr(data-label);font-size:11px;color:var(--muted);font-weight:400}
+  .state {grid-column:2 / span 2}
+  .edit {grid-column:4;justify-self:end}
+  .selection,.filters {padding:12px 14px}
+  .filters select {flex:1 1 165px}
+ }
+}
+@media(max-width:600px){
+ .wholesale-admin {
+  .heading .actions {gap:7px}
+  .heading .actions>* {flex:auto}
+  .mass {width:100%}
+  dialog {width:100%;border-radius:16px 16px 0 0;margin-bottom:0}
+  .fields {grid-template-columns:minmax(0,1fr)}
+  fieldset,.dialogHead,.dialogFoot {padding:14px 16px}
+  .dialogFoot {padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  .fileBox {flex-direction:column;align-items:start}
+  .fileBox div {width:100%}
+  input:not([type=checkbox]),select,textarea {font-size:16px}
+ }
+}
+
+.wholesale-admin {
+  .formScroll {min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  .formScroll fieldset {overflow:visible}
+  .dialogFoot {background:white;position:relative}
+  button.edit:not(.textButton,.product) {padding-inline:9px;white-space:nowrap}
+}

@@ -1,0 +1,191 @@
+@font-face { font-family: IH-Prata; src:url('/wholesale/v37/prata.ttf'); font-display:swap }
+@font-face { font-family: IH-Montserrat; src:url('/wholesale/v37/montserrat.ttf'); font-weight:100 900; font-display:swap }
+
+/* Keep the viewport as the sticky header's scroll container. */
+body:has(.ih-wholesale) { overflow-x:clip }
+html:has(.ih-wholesale dialog[open]) { overflow:hidden }
+.ih-wholesale {
+  --wine:#661d32;
+  --paper:#faf7f1;
+  --rule:1px solid #ddd4ca;
+  --muted:#62534b;
+  --title:IH-Prata,Georgia,serif;
+  color:#32261f;
+  background:var(--paper);
+  font:15px/1.4 IH-Montserrat,Arial,sans-serif;
+  font-variant-numeric:tabular-nums;
+  min-height:100dvh;
+
+  button, summary { cursor:pointer; touch-action:manipulation }
+  button:hover, a:hover { opacity:.8 }
+  button:disabled { opacity:.48; cursor:default }
+  main { scroll-margin-top:80px }
+  .row { scroll-margin-top:80px }
+  header, main { width:min(1120px,91%); margin:auto }
+  header, nav, .spread, .search, .avail, .avail label, .options, .step, .tools {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+  }
+  h2 { font:400 min(3.6vw,44px)/1.35 var(--title); color:var(--wine) }
+  .mast { position:relative; overflow:hidden; width:min(100%,1230px); margin:auto; aspect-ratio:1786/570; container-type:inline-size }
+  .cover { width:100%; height:100%; max-width:none }
+  .model { position:absolute; height:100%; aspect-ratio:390/470.5; right:0; top:0 }
+  .caption { position:absolute; left:5%; top:58%; color:black }
+  h1 { font:400 4cqw/1.2 var(--title) }
+  .caption p { font-size:1.8cqw; margin-top:.65cqw }
+  header { height:80px; color:var(--wine); position:sticky; top:0; z-index:2; background:var(--paper) }
+  .search { flex:1; max-width:570px; min-width:0; border-bottom:var(--rule); color:var(--muted); padding:10px 0 }
+  .search:focus-within { border-color:var(--wine) }
+  .search input { min-width:0; flex:1; outline:none; font-size:16px }
+  .search input::placeholder { color:#75675e }
+  #basket { border:1px solid #ad9f92; color:#594a41; min-width:114px; padding:9px 14px; font-size:14px; font-weight:500 }
+  #basket[data-filled=true], .action, #cart form button[type=submit] { background:var(--wine); color:white; border-color:var(--wine); border-radius:0 }
+  .action, #cart form button[type=submit] { width:100%; padding:13px 10px; font-size:15px; font-weight:500 }
+  nav { gap:6px }
+  nav button, .options button { padding:12px 17px; border-bottom:var(--rule); color:var(--muted); font-size:14px }
+  button[aria-pressed=true] { color:var(--wine); font-weight:550; box-shadow:inset 0 -2px var(--wine) }
+  .avail { margin:6px 0 20px; color:var(--muted); font-size:13px }
+  .avail label { min-height:44px; cursor:pointer; font-size:14px; font-weight:500; color:#32261f }
+  .avail input { appearance:none; width:38px; height:22px; border-radius:20px; background:#c9bfb5; padding:3px; cursor:pointer }
+  .avail input:before { content:''; display:block; width:16px; height:16px; border-radius:50%; background:white }
+  .avail input:checked { background:var(--wine) }
+  .avail input:checked:before { transform:translateX(16px) }
+  section { margin-bottom:42px }
+  .row,.labels { display:grid; grid-template-columns:minmax(0,1fr) 14% 12% 13% 112px; align-items:center; gap:10px; border-bottom:var(--rule); padding:9px 0; position:relative }
+  .labels { color:var(--muted); font-size:13px; padding:23px 0 13px }
+  .labels span:last-child { text-align:center }
+  .row:hover { background:#f8f3ec }
+  .product { display:flex; align-items:center; gap:16px; font:clamp(16px,1.9vw,18px)/1.3 var(--title); text-align:left }
+  .product:after { content:''; position:absolute; inset:0 }
+  .thumb { width:72px; height:78px; flex:none; background:linear-gradient(165deg,#dfd5cb,#f1eae1 74%,#e4d9cc) }
+  .see { display:block; margin-top:6px; font:500 12px IH-Montserrat,sans-serif; color:var(--wine) }
+  .price { font-weight:550; font-size:clamp(16px,2.1vw,19px); color:var(--wine); white-space:nowrap }
+  .mobile { display:none }
+  .unit, .base, .stop { font-size:14px; color:var(--muted) }
+  .stop { text-align:center; font-size:13px; max-width:134px }
+  .step { position:relative; border:var(--rule); gap:0; width:112px; height:36px }
+  .step.active { background:var(--wine); color:white; border-color:var(--wine) }
+  .step button { flex:1; height:44px; font-size:19px }
+  .step input { text-align:center; width:44px; min-width:0; font-size:16px; background:transparent }
+  .empty { padding:32px 0 }
+  .empty button { text-decoration:underline }
+  dialog { position:fixed; inset:0; margin:auto; max-height:92dvh; background:var(--paper); color:inherit; border-radius:15px; overscroll-behavior:contain }
+  dialog::backdrop { background:#25121588 }
+  .close { font-size:26px; width:44px; height:44px }
+  #detail { width:min(900px,94%) }
+  #detail .close { position:absolute; top:3px; right:3px; z-index:1 }
+  .detailgrid { display:grid; grid-template-columns:47% 53%; align-items:center }
+  .big { width:100%; aspect-ratio:1; object-fit:cover }
+  .description { padding:36px 26px 24px; min-width:0 }
+  .description>small { letter-spacing:2px; color:var(--muted); font-size:10px; text-transform:uppercase; padding-right:24px; display:block }
+  .description h2 { font-size:29px; margin-top:10px; text-wrap:balance }
+  .options { margin-top:6px; gap:8px }
+  .options button { flex:1; text-align:left; font-size:13px; min-height:46px; padding:6px 0 }
+  .cost { padding:19px 0 12px; display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:6px; border-bottom:var(--rule) }
+  .cost small { font-size:13px; color:var(--muted) }
+  .cost small:first-child { grid-column:1/-1; font-weight:500 }
+  .cost strong { font-size:34px; line-height:1.1; font-weight:500; color:var(--wine) }
+  .facts { display:grid; grid-template-columns:30% 30% 40%; margin:19px 0; font-size:12px; color:var(--muted) }
+  .facts div+div { border-left:var(--rule); padding-left:clamp(9px,3vw,20px) }
+  .facts span { display:block; color:#32261f; font:22px/1.3 var(--title); margin-bottom:3px }
+  .description p { font-size:14px; line-height:1.5 }
+  .detailfoot { padding-top:16px }
+  .detailfoot .step { flex:none; height:48px; background:#efe8de; color:inherit; border:none }
+  .detailfoot .step.active { background:#f3e5e6 }
+  .detailfoot small { display:block; margin-top:6px }
+  #cart { width:min(560px,94%); padding:24px; border-radius:8px }
+  #cart h2 { font-size:24px }
+  .line { display:grid; grid-template-columns:1fr auto; gap:6px 12px; align-items:center; padding:14px 0; border-bottom:var(--rule) }
+  .line:has(.thumb) { grid-template-columns:58px 1fr }
+  .line .thumb { width:58px; height:68px; grid-row:span 2 }
+  .line small { display:block; color:var(--muted); margin-top:2px }
+  .line b, .total b { white-space:nowrap; font-weight:550 }
+  .line .spread, .total, .tools { flex-wrap:wrap }
+  .total { font-size:18px; color:var(--wine); margin:15px 0 }
+  .info { font-size:13px; margin-bottom:16px }
+  .tools, .back { font-size:13px; color:var(--wine); font-weight:500; padding:14px 0 }
+  .tools+.tools { border-top:var(--rule) }
+  .tools textarea { width:100%; min-height:110px }
+  #cart form { position:relative; overflow:hidden; padding:4px }
+  #cart form :is(input,select) { background:white; border-radius:4px }
+}
+@media(max-width:740px) {
+ .ih-wholesale {
+  .mast { aspect-ratio:1453/570 }
+  .cover { width:123% }
+  .caption { top:59% }
+  h1 { font-size:4.4cqw }
+  .caption p { font-size:2.95cqw; margin-top:1.35cqw }
+  header { height:65px }
+  main,.row { scroll-margin-top:65px }
+  .search input::placeholder { font-size:clamp(12px,3.65vw,14px) }
+  #basket { font-size:13px; padding-inline:9px }
+  nav { border-bottom:var(--rule); gap:0 }
+  nav button { font-size:clamp(12px,3.5vw,15px); padding:11px 3px; border:none }
+  .avail label, .avail { font-size:clamp(12px,3.6vw,14px) }
+  .avail { margin-bottom:13px }
+  h2 { font-size:clamp(17px,4.6vw,29px) }
+  section { margin-bottom:25px }
+  .labels,.unit,.base,.see { display:none }
+  .row { --photo:clamp(54px,18vw,72px); padding:8px 0 8px calc(var(--photo) + 12px); grid-template-columns:minmax(0,1fr) auto; gap:3px 4px; min-height:95px }
+  .product { grid-column:1/-1; font-size:16px; line-height:19px; padding-right:16px }
+  .product:after { content:'›'; text-align:right; top:6px; color:var(--wine) }
+  .row .thumb { position:absolute; left:0; top:50%; transform:translateY(-50%); width:var(--photo); height:auto; aspect-ratio:72/78 }
+  .mobile { display:inline; font:500 12px/16px IH-Montserrat,sans-serif }
+  .sub,.price small { display:block; color:var(--muted); margin-top:2px }
+  .price { font-size:clamp(15px,4.6vw,18px) }
+  .row .step,.row .stop { width:94px; font-size:11.5px; text-align:right }
+  .row .step input { width:38px }
+  .row .step button { font-size:16px }
+  #detail { width:min(94%,450px) }
+  .detailgrid { display:block }
+  .big { width:min(72%,34dvh,310px); margin:auto }
+  .description { padding:14px 5.3% 0 }
+  .description h2 { font-size:clamp(22px,6.6vw,27px); margin-top:6px }
+  .description p,.options button { font-size:13px }
+  .options button { font-size:clamp(10px,3vw,12px) }
+  .facts { margin:12px 0; font-size:clamp(10px,3vw,12px) }
+  .facts span { font-size:clamp(16px,5.2vw,22px) }
+  .cost { padding:10px 0 8px }
+  .cost strong { font-size:clamp(27px,8.5vw,35px) }
+  .detailfoot { position:sticky; bottom:0; background:var(--paper); padding:10px 0 max(14px,env(safe-area-inset-bottom)) }
+  #cart { padding:16px }
+  #cart h2 { font-size:21px }
+  .line .thumb { grid-row:auto }
+  .line .spread { grid-column:1/-1 }
+  .tools { gap:10px; font-size:12px }
+ }
+}
+.ih-wholesale {
+#partners{display:block;width:100%;margin:36px 0 0;background:#f1ebe2;color:#32261f;padding:34px max(5%,(100% - 1120px)/2) calc(32px + env(safe-area-inset-bottom));font:400 15px/1.5 IH-Montserrat,Arial,sans-serif}
+#partners h2{font:400 clamp(24px,3vw,32px)/1.35 var(--title);color:var(--wine);margin:0 0 12px;letter-spacing:normal}
+#partners p,#partners dl{max-width:740px;margin:0 0 20px;font:inherit;color:inherit}
+#partners details{border-block:1px solid #d7cabe}
+#partners summary{display:flex;justify-content:space-between;align-items:center;color:var(--wine);font-size:16px;font-weight:550;cursor:pointer;padding:15px 0;list-style:none}
+#partners summary::-webkit-details-marker{display:none}
+#partners summary:after{content:"+";font:400 21px IH-Montserrat}
+#partners details[open] summary:after{content:"−"}
+#partners dt{font-weight:550;margin:16px 0 2px}
+#partners dt:first-child{margin-top:5px}
+#partners dd{margin:0}
+.ihcontacts{display:flex;gap:8px 24px;flex-wrap:wrap;justify-content:space-between;align-items:center;padding-top:22px;font-weight:550}
+.ihcontacts span{font-size:12px;margin-right:auto}
+.ihcontacts a{color:var(--wine);text-decoration:none}
+@media(max-width:640px){.ihcontacts span{width:100%}.ihcontacts{column-gap:8px;font-size:clamp(13px,3.55vw,15px)}}
+
+#partners .ihdeck{display:flex;justify-content:space-between;align-items:center;gap:8px;color:inherit;text-decoration:none;padding:15px 0;border-bottom:1px solid #d7cabe;font-weight:550}
+#partners .ihdeck span{color:var(--wine);font-size:13px;font-weight:400;white-space:nowrap}
+}
+
+.ih-wholesale {
+  .quantity { justify-items:end; text-align:right }
+  .quantity small { font-size:11px; color:var(--muted) }
+  .no-photo { display:grid; place-items:center; background:#efe8de; color:var(--wine); font:20px var(--title) }
+  .options, nav { flex-wrap:wrap }
+  .options button { min-width:70px; overflow-wrap:anywhere }
+  .description p { white-space:pre-line; margin:12px 0 }
+  .product, .unit, .line, .description { overflow-wrap:anywhere; min-width:0 }
+  .line { grid-template-columns:minmax(0,1fr) auto }
+  .facts div { min-width:0 }
+  .price,.base { white-space:normal; overflow-wrap:anywhere }
+  .stop { display:block }
+}

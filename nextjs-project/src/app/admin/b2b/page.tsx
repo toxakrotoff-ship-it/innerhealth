@@ -1,13 +1,37 @@
 'use client'
 
+import Link from 'next/link'
+import { useAdminBrand } from '../context/admin-brand'
+import { useAdminBasePath } from '../context/admin-base-path'
 import React, { useState, useEffect } from 'react'
+import { money, orderSummary, type WholesaleLine } from '@/lib/wholesale/order'
 
 interface B2bLead {
+  city?: string
+  format?: string
+  orderItems?: WholesaleLine[]
+  orderTotal?: number
   id: string
   name: string
   email: string
   phone: string
   createdAt: string
+}
+
+function LeadDetails({ lead }: { lead: B2bLead }) {
+  return (
+    <div className="mt-1 text-sm text-gray-600">
+      {[lead.format, lead.city].filter(Boolean).join(' · ')}
+      {lead.orderItems && lead.orderTotal != null && (
+        <details className="mt-2">
+          <summary className="cursor-pointer font-semibold text-gray-900">
+            Оптовая заявка · {money(lead.orderTotal)}
+          </summary>
+          <p className="mt-2 whitespace-pre-line">{orderSummary(lead.orderItems, lead.orderTotal)}</p>
+        </details>
+      )}
+    </div>
+  )
 }
 
 function formatDate(dateString: string): string {
@@ -21,6 +45,8 @@ function formatDate(dateString: string): string {
 }
 
 export default function AdminB2bPage() {
+  const brand=useAdminBrand()
+  const base=useAdminBasePath()
   const [leads, setLeads] = useState<B2bLead[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -74,9 +100,12 @@ export default function AdminB2bPage() {
   return (
     <div className="admin-container">
       <div className="admin-content">
-        <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-2">B2B</h1>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl md:text-3xl font-bold text-gray-900">B2B</h1>
+          {brand==='inner' && <Link className="rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white" href={`/${base}/b2b/catalog`}>Оптовый каталог →</Link>}
+        </div>
         <p className="text-gray-500 mb-6">
-          Заявки на получение оптовых прайс-листов с сайта.
+          Запросы прайс-листов и оптовые заявки с сайта.
         </p>
 
         <div className="card mb-6">
@@ -99,6 +128,7 @@ export default function AdminB2bPage() {
                 <div key={lead.id} className="card p-4">
                   <p className="text-sm text-gray-500">{formatDate(lead.createdAt)}</p>
                   <p className="font-medium text-gray-900 mt-0.5">{lead.name}</p>
+                  <LeadDetails lead={lead} />
                   <p className="text-sm text-gray-600 mt-1">
                     <a href={`mailto:${lead.email}`} className="text-action-blue hover:underline block">
                       {lead.email}
@@ -130,7 +160,10 @@ export default function AdminB2bPage() {
                         <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
                           {formatDate(lead.createdAt)}
                         </td>
-                        <td className="px-4 py-3 text-sm font-medium text-gray-900">{lead.name}</td>
+                        <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                          {lead.name}
+                          <LeadDetails lead={lead} />
+                        </td>
                         <td className="px-4 py-3 text-sm text-gray-600">
                           <a href={`mailto:${lead.email}`} className="text-action-blue hover:underline">
                             {lead.email}
