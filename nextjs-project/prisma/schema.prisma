@@ -1090,6 +1090,9 @@ model B2bLead {
   /// Snapshot of wholesale lines and total in rubles, without delivery. Null for price list requests.
   orderItems Json?
   orderTotal Int?
+  /// Non-null UTC timestamp records explicit consent. Both fields are null for legacy and price list requests.
+  consentAcceptedAt DateTime?
+  consentVersion    String?
   createdAt DateTime @default(now())
 
   @@index([brand, createdAt])

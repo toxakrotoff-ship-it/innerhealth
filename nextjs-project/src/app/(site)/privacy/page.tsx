@@ -1,3 +1,4 @@
+import { privacySections } from '@/lib/legal/privacy-sections'
 import Link from 'next/link'
 import { Breadcrumbs } from '@/components/site/breadcrumbs'
 import { AdaptiveContainer } from '@/components/ui/adaptive-container'
@@ -27,6 +28,7 @@ export const revalidate = 86400
 export default async function PrivacyPage() {
   const { brandId, siteUrl } = await getServerBrandContext()
   const email = getBrandSiteConfig(brandId).contact.email
+  const section5 = privacySections(brandId)
   const privacyUrl = `${siteUrl.replace(/\/+$/, '')}/privacy`
   return (
     <div className="bg-white min-h-screen">
@@ -290,36 +292,40 @@ export default async function PrivacyPage() {
               5. Оператор может обрабатывать следующие персональные данные
               Пользователя
             </h2>
-            <ul className="list-decimal pl-6 space-y-2 mb-4">
-              <li>Фамилия, имя, отчество.</li>
-              <li>Электронный адрес.</li>
-              <li>Номера телефонов.</li>
-            </ul>
+            {section5.wholesalePurpose ? (
+              section5.fields.map((field, i) => (
+                <p key={field} className="mb-2"><strong>5.{i + 1}.</strong> {field}</p>
+              ))
+            ) : (
+              <ul className="list-decimal pl-6 space-y-2 mb-4">
+                {section5.fields.map(field => <li key={field}>{field}</li>)}
+              </ul>
+            )}
             <p className="mb-2">
-              <strong>5.4.</strong> Также на сайте происходит сбор и обработка
+              <strong>{section5.analytics}</strong> Также на сайте происходит сбор и обработка
               обезличенных данных о посетителях (в т.ч. файлов «cookie») с
               помощью сервисов интернет-статистики (Яндекс Метрика и Гугл
               Аналитика и других).
             </p>
             <p className="mb-2">
-              <strong>5.5.</strong> Вышеперечисленные данные далее по тексту
+              <strong>{section5.definition}</strong> Вышеперечисленные данные далее по тексту
               Политики объединены общим понятием Персональные данные.
             </p>
             <p className="mb-2">
-              <strong>5.6.</strong> Обработка специальных категорий персональных
+              <strong>{section5.special}</strong> Обработка специальных категорий персональных
               данных, касающихся расовой, национальной принадлежности,
               политических взглядов, религиозных или философских убеждений,
               интимной жизни, Оператором не осуществляется.
             </p>
             <p className="mb-2">
-              <strong>5.7.</strong> Обработка персональных данных, разрешенных
+              <strong>{section5.disclosure}</strong> Обработка персональных данных, разрешенных
               для распространения, из числа специальных категорий персональных
               данных, указанных в ч. 1 ст. 10 Закона о персональных данных,
               допускается, если соблюдаются запреты и условия, предусмотренные ст.
               10.1 Закона о персональных данных.
             </p>
             <p className="mb-2">
-              <strong>5.8.</strong> Согласие Пользователя на обработку
+              <strong>{section5.consent}.</strong> Согласие Пользователя на обработку
               персональных данных, разрешенных для распространения, оформляется
               отдельно от других согласий на обработку его персональных данных.
               При этом соблюдаются условия, предусмотренные, в частности, ст.
@@ -328,19 +334,19 @@ export default async function PrivacyPage() {
               субъектов персональных данных.
             </p>
             <p className="mb-2">
-              <strong>5.8.1</strong> Согласие на обработку персональных данных,
+              <strong>{section5.consent}.1</strong> Согласие на обработку персональных данных,
               разрешенных для распространения, Пользователь предоставляет
               Оператору непосредственно.
             </p>
             <p className="mb-2">
-              <strong>5.8.2</strong> Оператор обязан в срок не позднее трех
+              <strong>{section5.consent}.2</strong> Оператор обязан в срок не позднее трех
               рабочих дней с момента получения указанного согласия Пользователя
               опубликовать информацию об условиях обработки, о наличии запретов
               и условий на обработку неограниченным кругом лиц персональных
               данных, разрешенных для распространения.
             </p>
             <p className="mb-2">
-              <strong>5.8.3</strong> Передача (распространение, предоставление,
+              <strong>{section5.consent}.3</strong> Передача (распространение, предоставление,
               доступ) персональных данных, разрешенных субъектом персональных
               данных для распространения, должна быть прекращена в любое время по
               требованию субъекта персональных данных. Данное требование должно
@@ -352,9 +358,9 @@ export default async function PrivacyPage() {
               Оператором, которому оно направлено.
             </p>
             <p>
-              <strong>5.8.4</strong> Согласие на обработку персональных данных,
+              <strong>{section5.consent}.4</strong> Согласие на обработку персональных данных,
               разрешенных для распространения, прекращает свое действие с момента
-              поступления Оператору требования, указанного в п. 5.8.3 настоящей
+              поступления Оператору требования, указанного в п. {section5.consent}.3 настоящей
               Политики в отношении обработки персональных данных.
             </p>
           </section>
@@ -396,8 +402,9 @@ export default async function PrivacyPage() {
               </li>
               <li>
                 предоставление доступа Пользователю к сервисам, информации и/или
-                материалам, содержащимся на веб-сайте {siteUrl}.
+                материалам, содержащимся на веб-сайте {siteUrl}{section5.wholesalePurpose ? ';' : '.'}
               </li>
+              {section5.wholesalePurpose && <li>{section5.wholesalePurpose}</li>}
             </ul>
             <p className="mb-2">
               <strong>7.2.</strong> Также Оператор имеет право направлять

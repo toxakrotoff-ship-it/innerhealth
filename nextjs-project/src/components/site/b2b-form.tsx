@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { isPlausibleHumanName, isPlausiblePhone } from '@/lib/security/public-form-abuse'
 import { validateEmail } from '@/lib/validations/contact'
 import { orderTotal, type WholesaleLine } from '@/lib/wholesale/order'
+import { wholesaleConsentUrl, wholesaleConsentVersion } from '@/lib/wholesale/consent'
 import Button from '@/components/ui/button'
 import Input from '@/components/ui/input'
 
@@ -32,12 +33,15 @@ export function B2bForm({
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [website, setWebsite] = useState('')
+  const [consent, setConsent] = useState(false)
+  const needsConsent = orderItems !== undefined && !consent
   const formStartedAt = useRef(Date.now())
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [errorMessage, setErrorMessage] = useState('')
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (needsConsent) return
     const emailCheck = validateEmail(email)
     let validationError = ''
     if (!isPlausibleHumanName(name)) validationError = 'Укажите корректное имя.'
@@ -63,6 +67,7 @@ export function B2bForm({
           phone: phone.trim(),
           website,
           orderItems: orderItems?.map(({ id, quantity, price, title }) => ({ id, quantity, price, title })),
+          ...(orderItems && { consent, consentVersion: wholesaleConsentVersion }),
           formStartedAt: formStartedAt.current,
         }),
       })
@@ -76,6 +81,7 @@ export function B2bForm({
         setEmail('')
         setPhone('')
         setWebsite('')
+        setConsent(false)
       } else {
         setStatus('error')
         setErrorMessage(data.error || 'Не удалось подтвердить отправку заявки.')
@@ -212,7 +218,26 @@ export function B2bForm({
           {errorMessage}
         </p>
       )}
-      <Button type="submit" disabled={status === 'loading'} className={`w-full sm:w-auto ${buttonClassName}`}>
+      {orderItems && (
+        <div className="wholesale-consent">
+          <input
+            id="b2b-consent"
+            type="checkbox"
+            required
+            autoComplete="off"
+            checked={consent}
+            disabled={status === 'loading'}
+            onChange={(event) => setConsent(event.target.checked)}
+          />
+          <div>
+            <label htmlFor="b2b-consent">
+              Даю <a href={wholesaleConsentUrl} target="_blank" rel="noopener noreferrer">согласие на обработку персональных данных</a>.
+            </label>
+            <a href="/privacy" target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a>
+          </div>
+        </div>
+      )}
+      <Button type="submit" disabled={status === 'loading' || needsConsent} className={`w-full sm:w-auto ${buttonClassName}`}>
         {status === 'loading' ? 'Отправка…' : 'Отправить заявку'}
       </Button>
     </form>

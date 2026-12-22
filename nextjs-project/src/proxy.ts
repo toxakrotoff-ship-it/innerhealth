@@ -162,7 +162,7 @@ async function proxyHandler(request: Request) {
     response.headers.set('X-Robots-Tag', 'noindex')
     return response
   }
-  if (pathname === '/b2b/catalog') {
+  if (pathname === '/b2b/catalog' || pathname.startsWith('/b2b/catalog/consent/')) {
     const requestHeaders = new Headers(request.headers)
     requestHeaders.set('x-wholesale-page', '1')
     const response = addSecurityHeaders(request, NextResponse.next({ request: { headers: requestHeaders } }))

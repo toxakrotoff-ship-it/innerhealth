@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { wholesaleConsentVersion } from '@/lib/wholesale/consent'
 import { POST } from './route'
 
 vi.mock('server-only', () => ({}))
@@ -118,6 +119,9 @@ describe.each(['innerhealth.ru', 'sprintpower.ru'])('public form protection on %
   it('accepts valid leads with correct brand', async () => {
     expect((await submit({})).status).toBe(200)
     const service = await import('@/services/b2b.service')
+    const lead = vi.mocked(service.createB2bLead).mock.calls[0][0]
+    expect(lead).not.toHaveProperty('consentAcceptedAt')
+    expect(lead).not.toHaveProperty('consentVersion')
     expect(service.createB2bLead).toHaveBeenCalledWith(expect.objectContaining({name: 'Анна Иванова'}), host === 'sprintpower.ru' ? 'sprint-power' : 'inner')
   })
 })
@@ -155,29 +159,51 @@ describe('request and repeat limits', () => {
 
 describe('wholesale catalog', () => {
   const line = { id: 'beef-105', price: 700, quantity: 3, title:'Говяжий бульон · 105 г' }
-  const submit = (orderItems: unknown, host = 'innerhealth.ru') =>
+  const submit = (orderItems: unknown, host = 'innerhealth.ru', patch: Record<string, unknown> = {}) =>
     POST(new Request(`https://${host}/api/b2b`, {
       method: 'POST', headers: { host },
       body: JSON.stringify({
         name: 'Анна Иванова', phone: '+79991234567', email: 'user@gmail.com',
         format: 'Специалист', formStartedAt: Date.now() - 5000, website: '',
-        orderItems, orderTotal: 1,
+        orderItems, orderTotal: 1, consent: true, consentVersion: wholesaleConsentVersion,
+        ...patch,
       }),
     }))
 
   beforeEach(() => vi.clearAllMocks())
 
+  it.each([
+    { patch: { consent: undefined }, status: 400 },
+    { patch: { consent: false }, status: 400 },
+    { patch: { consent: 'true' }, status: 400 },
+    { patch: { consentVersion: undefined }, status: 409 },
+    { patch: { consentVersion: 'obsolete' }, status: 409 },
+  ])('rejects missing or invalid consent %# before saving or notifying', async ({ patch, status }) => {
+    const res = await submit([line], 'innerhealth.ru', patch)
+    expect(res.status).toBe(status)
+    expect((await import('@/services/b2b.service')).createB2bLead).not.toHaveBeenCalled()
+    expect((await import('@/lib/telegram-notify')).notifyTelegramForm).not.toHaveBeenCalled()
+    expect((await import('next/server')).after).not.toHaveBeenCalled()
+  })
+
   it('stores the server quote and notifies with the same total', async () => {
-    const res = await submit([line, { id: 'lemon-90', quantity: 2, price: 800, title:'Коллаген · Lemon Lime · 90 г' }])
+    const startedAt = Date.now()
+    const res = await submit([line, { id: 'lemon-90', quantity: 2, price: 800, title:'Коллаген · Lemon Lime · 90 г' }],
+      'innerhealth.ru', { consentAcceptedAt: '2001-01-01' })
     expect(await res.json()).toEqual({ success: true, orderTotal: 3700 })
     const { createB2bLead } = await import('@/services/b2b.service')
     expect(createB2bLead).toHaveBeenCalledWith(expect.objectContaining({
+      consentVersion: wholesaleConsentVersion,
+      consentAcceptedAt: expect.any(Date),
       orderTotal: 3700,
       orderItems: [
         { ...line, title: 'Говяжий бульон · 105 г', retail: 1400 },
         { id: 'lemon-90', quantity: 2, price: 800, title: 'Коллаген · Lemon Lime · 90 г', retail: 1600 },
       ],
     }), 'inner', 3)
+    const acceptedAt = vi.mocked(createB2bLead).mock.calls[0][0].consentAcceptedAt as Date
+    expect(acceptedAt.getTime()).toBeGreaterThanOrEqual(startedAt)
+    expect(acceptedAt.getTime()).toBeLessThanOrEqual(Date.now())
     const { notifyTelegramForm } = await import('@/lib/telegram-notify')
     expect(notifyTelegramForm).toHaveBeenCalledWith(expect.objectContaining({
       fields: expect.objectContaining({ Состав: expect.stringMatching(/Итого без доставки: 3\s700 ₽/) }),

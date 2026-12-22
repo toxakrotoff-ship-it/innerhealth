@@ -15,6 +15,7 @@ import * as userService from '@/services/user.service'
 import { resolveBrandOrDefaultFromRequest } from '@/lib/brand/brand-request'
 import { readWholesaleCatalog } from '@/services/wholesale.service'
 import { quoteWholesaleOrder } from '@/lib/wholesale/catalog'
+import { wholesaleConsentVersion } from '@/lib/wholesale/consent'
 import { orderSummary } from '@/lib/wholesale/order'
 
 const B2B_RATE_LIMIT = 3
@@ -77,6 +78,15 @@ export async function POST(request: Request) {
     ) return NextResponse.json({ error: 'Проверьте тип и длину полей формы.' }, { status: 400 })
 
     const hasOrder = 'orderItems' in body
+    if (hasOrder && body.consent !== true) {
+      return NextResponse.json({ error: 'Подтвердите согласие на обработку персональных данных.' }, { status: 400 })
+    }
+    if (hasOrder && body.consentVersion !== wholesaleConsentVersion) {
+      return NextResponse.json(
+        { error: 'Текст согласия изменился. Обновите страницу и ознакомьтесь с новой версией.' },
+        { status: 409 }
+      )
+    }
     const catalog = hasOrder && brandId === 'inner' ? await readWholesaleCatalog() : null
     const order = catalog ? quoteWholesaleOrder(body.orderItems, catalog.items) : null
     if (hasOrder && !order) {
@@ -147,7 +157,11 @@ export async function POST(request: Request) {
 
     const lead = { name, email, phone, format, city: city || null, ...order }
     if (catalog) {
-      const saved = await b2bService.createB2bLead(lead, brandId, catalog.version)
+      const saved = await b2bService.createB2bLead({
+        ...lead,
+        consentAcceptedAt: new Date(),
+        consentVersion: wholesaleConsentVersion,
+      }, brandId, catalog.version)
       if (!saved) return NextResponse.json({ error: 'Прайс изменился. Обновите каталог и проверьте заявку.' }, { status: 409 })
     } else {
       await b2bService.createB2bLead(lead, brandId)

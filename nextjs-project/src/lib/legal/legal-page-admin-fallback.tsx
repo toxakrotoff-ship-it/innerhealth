@@ -139,7 +139,7 @@ function buildPrivacyFallbackRichJson(brandId: BrandId): JSONContent {
   const email = getBrandSiteConfig(brandId).contact.email
   const privacyUrl = `${siteUrl.replace(/\/+$/, '')}/privacy`
 
-  const html = getPrivacyPageFallbackHtml({ siteUrl, email, privacyUrl })
+  const html = getPrivacyPageFallbackHtml({ brandId, siteUrl, email, privacyUrl })
 
   return htmlToSimpleTipTapDoc(html)
 }
