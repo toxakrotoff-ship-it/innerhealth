@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { NavArrowRight } from 'iconoir-react'
 
 import sprintPowerMockup from '@/assets/sprint-power-mockup.png'
+import { localStaticImageSrc } from '@/lib/cdn'
 import { getSprintPowerMockupAlt } from '@/lib/image-alt-text'
 import { AdaptiveContainer } from '@/components/ui/adaptive-container'
 import { FluidGrid } from '@/components/ui/fluid-grid'
@@ -36,7 +37,7 @@ export function SprintPowerBlock() {
               <div className="absolute inset-[6%] sm:inset-[8%] md:inset-[9%]">
                 <div className="relative h-full w-full">
                   <Image
-                    src={sprintPowerMockup}
+                    src={localStaticImageSrc(sprintPowerMockup.src)}
                     alt={getSprintPowerMockupAlt()}
                     fill
                     className="object-contain object-center"

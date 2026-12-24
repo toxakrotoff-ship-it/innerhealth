@@ -14,6 +14,14 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+it('keeps imported originals local to the optimizer when the CDN serves the optimized image', async () => {
+  const { localStaticImageSrc } = await loadCdnModules(CDN)
+  const file = '/_next/static/media/sprint-power-mockup.hash.png'
+  expect(localStaticImageSrc(CDN + file)).toBe(file)
+  expect(localStaticImageSrc(file)).toBe(file)
+  expect(localStaticImageSrc('https://other.test' + file)).toBe('https://other.test' + file)
+})
+
 describe('toCdnUrl', () => {
   it('prefixes /uploads/* with the CDN origin and trims trailing slash', async () => {
     const { toCdnUrl } = await loadCdnModules(`${CDN}/`)
