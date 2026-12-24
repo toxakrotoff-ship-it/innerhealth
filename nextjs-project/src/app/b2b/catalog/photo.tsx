@@ -1,10 +1,9 @@
 import Image, { getImageProps } from 'next/image'
 import { useId } from 'react'
 import { assets } from './products'
-import { wholesaleImageLoader } from './image-loader'
+import { toCdnUrl } from '@/lib/cdn'
 
 const sticks = getImageProps({
-  loader: wholesaleImageLoader,
   src: assets + '/img/IH_Broth_Sticks_28.png',
   width: 192,
   height: 192,
@@ -42,7 +41,6 @@ export function ProductPhoto({ photo, image, title }: PhotoProps & { title: stri
   if (!src) return <span className="big no-photo">INNER HEALTH</span>
   return (
     <Image
-      loader={wholesaleImageLoader}
       className="big still"
       alt={title}
       src={src}
@@ -134,7 +132,6 @@ export function Thumbnail({ photo: i, image }: PhotoProps) {
   if (image)
     return (
       <Image
-        loader={wholesaleImageLoader}
         className="thumb"
         alt=""
         width={72}
@@ -184,7 +181,7 @@ export function Thumbnail({ photo: i, image }: PhotoProps) {
         />
         <g transform={`scale(${scale}) translate(${-cx - dx} ${-bottom - dy})`}>
           <g clipPath={`url(#${key})`}>
-            <image href={String(src)} width={width} height={height} />
+            <image href={toCdnUrl(String(src))} width={width} height={height} />
           </g>
         </g>
       </g>

@@ -120,7 +120,7 @@ export function ReviewsCarousel({ reviews, isSprintTheme = false }: ReviewsCarou
             {review.imageUrl && (
               <div className="mt-4 overflow-hidden rounded-xl">
                 <Image
-                  src={toCdnUrl(review.imageUrl)}
+                  src={review.imageUrl.startsWith('/uploads/') ? toCdnUrl(review.imageUrl) : review.imageUrl}
                   alt={getReviewAttachmentAlt(review.authorName)}
                   width={320}
                   height={240}

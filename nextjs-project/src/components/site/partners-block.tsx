@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
+import { toCdnUrl } from '@/lib/cdn'
 import { AdaptiveContainer } from '@/components/ui/adaptive-container'
 import { ScrollReveal } from '@/components/ui/scroll-reveal'
 
@@ -80,7 +81,7 @@ export function PartnersBlock({ brand, useInnerStyling = false }: PartnersBlockP
                 }
               >
                 <Image
-                  src={partner.imageUrl}
+                  src={partner.imageUrl.endsWith('.svg') ? toCdnUrl(partner.imageUrl) : partner.imageUrl}
                   alt={partner.name}
                   fill
                   className="object-contain"

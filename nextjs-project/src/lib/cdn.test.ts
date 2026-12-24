@@ -20,9 +20,24 @@ describe('toCdnUrl', () => {
     expect(toCdnUrl('/uploads/products/a.png')).toBe(`${CDN}/uploads/products/a.png`)
   })
 
+  it('serves public images for both brands and the wholesale catalog via CDN', async () => {
+    const { toCdnUrl } = await loadCdnModules(CDN)
+    for (const path of [
+      '/hero-portrait.png?v=2',
+      '/images/sprint-power/sprint-power-promo-hero.jpg',
+      '/images/partners/logo.svg',
+      '/wholesale/v37/base.png',
+      '/wholesale/v37/img/0.webp',
+    ]) {
+      expect(toCdnUrl(path)).toBe(CDN + path)
+    }
+  })
+
   it('leaves other paths, external URLs and empty values untouched', async () => {
     const { toCdnUrl } = await loadCdnModules(CDN)
-    expect(toCdnUrl('/images/hero.png')).toBe('/images/hero.png')
+    expect(toCdnUrl('/wholesale/v37/deck.pdf')).toBe('/wholesale/v37/deck.pdf')
+    expect(toCdnUrl('/api/image.png')).toBe('/api/image.png')
+    expect(toCdnUrl(CDN + '/uploads/test.png')).toBe(CDN + '/uploads/test.png')
     expect(toCdnUrl('https://static.tildacdn.com/x.png')).toBe('https://static.tildacdn.com/x.png')
     expect(toCdnUrl(null)).toBeNull()
     expect(toCdnUrl(undefined)).toBeUndefined()
@@ -45,6 +60,7 @@ describe('buildCdnFallbackScript', () => {
     [HTMLSourceElement.prototype, 'srcset'],
   ] as const
   const saved = descriptors.map(([proto, prop]) => Object.getOwnPropertyDescriptor(proto, prop)!)
+  const cleanup: (() => void)[] = []
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -54,6 +70,8 @@ describe('buildCdnFallbackScript', () => {
   })
 
   afterEach(() => {
+    window.dispatchEvent(new Event('load')) // disconnect the initial scan's MutationObserver
+    for (const remove of cleanup.splice(0)) remove()
     vi.useRealTimers()
     Element.prototype.setAttribute = originalSetAttribute
     Element.prototype.getAttribute = originalGetAttribute
@@ -61,8 +79,42 @@ describe('buildCdnFallbackScript', () => {
   })
 
   function run() {
+    // Each run installs capture handlers on the shared jsdom window and document.
+    const win = vi.spyOn(window, 'addEventListener')
+    const doc = vi.spyOn(document, 'addEventListener')
     new Function(buildCdnFallbackScript(CDN))()
+    for (const args of win.mock.calls) cleanup.push(() => window.removeEventListener(...args))
+    for (const args of doc.mock.calls) cleanup.push(() => document.removeEventListener(...args))
+    win.mockRestore()
+    doc.mockRestore()
   }
+
+  it('retries only the failed SVG image, keeping optimizer parameters and clipping', () => {
+    run()
+    const path = '/_next/image?url=%2Fwholesale%2Fv37%2Fmodel.png&w=828&q=75'
+    document.body.innerHTML = `<svg><image clip-path="url(#mask)"/><image href="${CDN}/wholesale/v37/img/1.webp"/></svg>`
+    const [model, other] = document.querySelectorAll('image')
+    model.setAttribute('href', CDN + path)
+    model.dispatchEvent(new Event('error'))
+    expect(model.getAttribute('href')).toBe(path)
+    expect(model.getAttribute('clip-path')).toBe('url(#mask)')
+    expect(other.getAttribute('href')).toBe(CDN + '/wholesale/v37/img/1.webp')
+    const changes = new MutationObserver(() => {})
+    changes.observe(model, { attributes: true })
+    model.dispatchEvent(new Event('error'))
+    expect(changes.takeRecords()).toHaveLength(0)
+    changes.disconnect()
+  })
+
+  it('rewrites existing and dynamic SVG images while CDN is disabled', () => {
+    localStorage.setItem('ih_cdn_off', String(Date.now()))
+    document.body.innerHTML = `<svg><image href="${CDN}/wholesale/v37/img/1.webp"/></svg>`
+    run()
+    const image = document.querySelector('image')!
+    expect(image.getAttribute('href')).toBe('/wholesale/v37/img/1.webp')
+    image.setAttribute('href', CDN + '/wholesale/v37/img/2.webp')
+    expect(image.getAttribute('href')).toBe('/wholesale/v37/img/2.webp')
+  })
 
   it('retries a failed CDN image from origin and disables CDN when the probe fails', () => {
     run()

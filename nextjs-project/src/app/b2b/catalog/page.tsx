@@ -6,7 +6,7 @@ import { readWholesaleCatalog } from '@/services/wholesale.service'
 import { originalDeck } from '@/lib/wholesale/model'
 import { publishedProducts } from '@/lib/wholesale/catalog'
 import { assets } from './products'
-import { wholesaleImageLoader } from './image-loader'
+import { toCdnUrl } from '@/lib/cdn'
 import { WholesaleCatalog } from './catalog'
 import './catalog.css'
 
@@ -22,7 +22,6 @@ export default async function WholesalePage() {
   if (brandId !== 'inner') notFound()
   const { items, presentation, version } = await readWholesaleCatalog()
   const model = getImageProps({
-    loader: wholesaleImageLoader,
     src: assets + '/model.png',
     width: 390,
     height: 471,
@@ -35,7 +34,7 @@ export default async function WholesalePage() {
           preload
           unoptimized
           className="cover"
-          src={assets + '/base.png'}
+          src={toCdnUrl(assets + '/base.png')}
           width="1786"
           height="570"
           alt="INNER HEALTH"

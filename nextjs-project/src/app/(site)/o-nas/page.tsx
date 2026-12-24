@@ -7,6 +7,7 @@ import { TipTapDocRenderer } from '@/components/site/tiptap-doc-renderer'
 import { getResolvedBlocksForPage } from '@/services/content-block.service'
 import type { Metadata } from 'next'
 import { getServerBrandContext } from '@/lib/brand/brand-server'
+import { toCdnUrl } from '@/lib/cdn'
 import { isSprintPowerBrand } from '@/lib/brand/brand-scope'
 import { buildContentPageMetadata } from '@/lib/seo'
 
@@ -83,7 +84,7 @@ export default async function AboutPage() {
             }`}
           >
             <img
-              src={image1Src?.text || IMAGE_FACE_DEFAULT}
+              src={toCdnUrl(image1Src?.text || IMAGE_FACE_DEFAULT)}
               alt={image1Alt?.text || 'Красота и здоровье изнутри'}
               className="w-full h-auto object-cover aspect-[16/9] md:aspect-[3/2] lg:aspect-[4/3]"
             />
@@ -97,7 +98,7 @@ export default async function AboutPage() {
           <div className="grid gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
             <div className="order-2 lg:order-1 rounded-2xl overflow-hidden border border-gray-200 shadow-sm max-w-md mx-auto w-full">
               <img
-                src={image2Src?.text || IMAGE_NUTRITION_DEFAULT}
+                src={toCdnUrl(image2Src?.text || IMAGE_NUTRITION_DEFAULT)}
                 alt={image2Alt?.text || 'Питание и здоровый образ жизни'}
                 className="w-full h-auto object-cover aspect-[16/9] md:aspect-[3/2] lg:aspect-[4/3]"
               />

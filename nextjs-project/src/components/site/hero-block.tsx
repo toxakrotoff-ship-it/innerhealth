@@ -240,7 +240,7 @@ export function HeroBlock({
             <div
               className="absolute inset-0 w-full h-full lg:[mask-image:linear-gradient(to_left,black_40%,transparent)] lg:[-webkit-mask-image:linear-gradient(to_left,black_40%,transparent)]"
             >
-              {/* Hero — оригинал без сжатия оптимизатором (качество важнее веса); /uploads/* — через CDN как есть. */}
+              {/* Баннер берём с CDN в исходном качестве, без повторного сжатия. */}
               <Image
                 src={toCdnUrl(imageSrc)}
                 alt={imageAlt}
