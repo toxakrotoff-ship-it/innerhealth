@@ -1,7 +1,10 @@
 import Image, { getImageProps } from 'next/image'
 import { useId } from 'react'
 import { assets } from './products'
+import { wholesaleImageLoader } from './image-loader'
+
 const sticks = getImageProps({
+  loader: wholesaleImageLoader,
   src: assets + '/img/IH_Broth_Sticks_28.png',
   width: 192,
   height: 192,
@@ -39,6 +42,7 @@ export function ProductPhoto({ photo, image, title }: PhotoProps & { title: stri
   if (!src) return <span className="big no-photo">INNER HEALTH</span>
   return (
     <Image
+      loader={wholesaleImageLoader}
       className="big still"
       alt={title}
       src={src}
@@ -129,7 +133,15 @@ export function Thumbnail({ photo: i, image }: PhotoProps) {
   const key = useId()
   if (image)
     return (
-      <Image className="thumb" alt="" width={72} height={78} style={{ objectFit: 'contain' }} src={image} />
+      <Image
+        loader={wholesaleImageLoader}
+        className="thumb"
+        alt=""
+        width={72}
+        height={78}
+        style={{ objectFit: 'contain' }}
+        src={image}
+      />
     )
   if (i == null)
     return (

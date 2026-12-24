@@ -6,6 +6,7 @@ import { readWholesaleCatalog } from '@/services/wholesale.service'
 import { originalDeck } from '@/lib/wholesale/model'
 import { publishedProducts } from '@/lib/wholesale/catalog'
 import { assets } from './products'
+import { wholesaleImageLoader } from './image-loader'
 import { WholesaleCatalog } from './catalog'
 import './catalog.css'
 
@@ -20,7 +21,13 @@ export default async function WholesalePage() {
   const { brandId } = await getServerBrandContext()
   if (brandId !== 'inner') notFound()
   const { items, presentation, version } = await readWholesaleCatalog()
-  const model = getImageProps({ src: assets + '/model.png', width: 390, height: 471, alt: '' })
+  const model = getImageProps({
+    loader: wholesaleImageLoader,
+    src: assets + '/model.png',
+    width: 390,
+    height: 471,
+    alt: '',
+  })
   return (
     <div className="ih-wholesale">
       <div className="mast">
