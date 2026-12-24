@@ -14,7 +14,7 @@
    секреты (`YOOKASSA_POLL_TOKEN`, `INFRA_ALERT_TOKEN`, `CHECKOUT_ABANDON_SCAN_TOKEN`),
    генерируя их через `openssl rand`;
 2. после деплоя вызывают `deploy/ops/install-vps-safeguards.sh --non-interactive` —
-   копирует ops-скрипты в `/opt/innerhealth/ops` и переустанавливает три cron-строки.
+   копирует ops-скрипты в `/opt/innerhealth/ops` и переустанавливает семь cron-заданий.
 
 Условия для шага 2 (best-effort):
 
@@ -41,6 +41,7 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 
 ```cron
 # Inner Health VPS safeguards (managed by install-vps-safeguards.sh) # innerhealth-ops
+2,17,32,47 * * * * /opt/innerhealth/ops/prune-docker-build-cache.sh --if-needed # innerhealth-ops
 30 3 * * * /opt/innerhealth/ops/docker-maintenance.sh # innerhealth-ops
 */5 * * * * SITE_URL="…" INFRA_ALERT_TOKEN="…" /opt/innerhealth/ops/vps-monitor.sh # innerhealth-ops
 * * * * * SITE_URL="…" YOOKASSA_POLL_TOKEN="…" /opt/innerhealth/ops/yookassa-poll.sh # innerhealth-ops
@@ -84,6 +85,20 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 
 `SKIP_VPS_SAFEGUARDS=1` в окружении деплоя полностью отключает шаг.
 
+### Контроль кэша сборок
+
+На 2-й, 17-й, 32-й и 47-й минуте каждого часа cron проверяет заполнение `/` по
+`df -P`. При 78% и выше `prune-docker-build-cache.sh --if-needed` удаляет только
+неиспользуемый кэш сборок командой `docker builder prune --all --force`.
+Образы с тегами отката, контейнеры и тома сохраняются. Если кэш пуст, сборка
+активна или общий файл блокировки занят, скрипт пропускает этот запуск.
+Порог предупреждения монитора остаётся 80%. Если после очистки он по-прежнему
+превышен, проверьте другие источники расхода диска.
+
+Проверка без удаления — `sudo /opt/innerhealth/ops/prune-docker-build-cache.sh --dry-run`.
+Ручной запуск без аргументов игнорирует только порог заполнения. Логи доступны
+через `journalctl -t innerhealth-ops -g 'build-cache:'`.
+
 ### Ежедневная очистка и две резервные копии
 
 В 03:30 по времени сервера (`Europe/Moscow` на production) существующий
@@ -107,10 +122,12 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 
 `deploy.sh` и `deploy-quick.sh` перед сборкой сохраняют текущие образы приложения и
 ботов под тегами `rollback-<image-id>`. Для одноразового мигратора тег отката
-создаётся по ID `nextjs-project-migrator:latest` даже без контейнера. Деплой и ежедневная очистка используют общий `flock` на
-`/opt/innerhealth/.docker-ops.lock`: очистка пропускает запуск во время деплоя,
-деплой при занятой блокировке просит повторить запуск позже. Аварийная очистка
-при нехватке места использует то же правило двух образов.
+создаётся по ID `nextjs-project-migrator:latest` даже без контейнера. Деплой,
+ночное обслуживание и очистка кэша используют общий `flock` на
+`/opt/innerhealth/.docker-ops.lock`. Деплой при занятой блокировке просит повторить
+запуск позже. Во время деплоя очистка не запускается. При нехватке места ниже
+минимума деплой останавливается до сборки. Для точечного выпуска удерживайте
+ту же блокировку от начала обновления до проверки запущенного приложения.
 
 После резервного копирования `pvz-retention.py` проверяет публикации СДЭК и Ozon
 обеих витрин. В `public/uploads` очистка затрагивает только файлы версий

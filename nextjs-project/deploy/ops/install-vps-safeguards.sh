@@ -4,6 +4,7 @@ set -euo pipefail
 # Install/refresh VPS safeguards for Inner Health.
 #
 # Что ставит:
+#   - /opt/innerhealth/ops/prune-docker-build-cache.sh (каждые 15 минут при заполнении от 78%)
 #   - /opt/innerhealth/ops/docker-maintenance.sh (раз в сутки)
 #   - /opt/innerhealth/ops/vps-monitor.sh        (раз в 5 минут — алерты диск/память)
 #   - /opt/innerhealth/ops/yookassa-poll.sh      (раз в минуту — фолбэк-поллер ЮKassa)
@@ -161,6 +162,7 @@ mkdir -p "${TARGET_SCRIPTS_DIR}"
 
 log "Copying scripts (overwrite)..."
 install -m 0755 "${OPS_SRC}/pvz-retention.py" "${TARGET_SCRIPTS_DIR}/pvz-retention.py"
+install -m 0755 "${OPS_SRC}/prune-docker-build-cache.sh" "${TARGET_SCRIPTS_DIR}/prune-docker-build-cache.sh"
 install -m 0755 "${OPS_SRC}/docker-maintenance.sh" "${TARGET_SCRIPTS_DIR}/docker-maintenance.sh"
 install -m 0755 "${OPS_SRC}/docker-retention.py" "${TARGET_SCRIPTS_DIR}/docker-retention.py"
 install -m 0755 "${OPS_SRC}/vps-monitor.sh"        "${TARGET_SCRIPTS_DIR}/vps-monitor.sh"
@@ -178,6 +180,7 @@ crontab -l 2>/dev/null | grep -vF "${CRON_MARKER}" >"${CRON_TEMP}" || true
 
 cat >>"${CRON_TEMP}" <<EOF
 # Inner Health VPS safeguards (managed by install-vps-safeguards.sh) ${CRON_MARKER}
+2,17,32,47 * * * * ${TARGET_SCRIPTS_DIR}/prune-docker-build-cache.sh --if-needed ${CRON_MARKER}
 30 3 * * * ${TARGET_SCRIPTS_DIR}/docker-maintenance.sh ${CRON_MARKER}
 */5 * * * * SITE_URL="${SITE_URL}" INFRA_ALERT_TOKEN="${INFRA_ALERT_TOKEN}" ${TARGET_SCRIPTS_DIR}/vps-monitor.sh ${CRON_MARKER}
 * * * * * SITE_URL="${SITE_URL}" YOOKASSA_POLL_TOKEN="${YOOKASSA_POLL_TOKEN}" ${TARGET_SCRIPTS_DIR}/yookassa-poll.sh ${CRON_MARKER}
@@ -189,7 +192,7 @@ EOF
 crontab "${CRON_TEMP}"
 
 log "Done. Scripts: ${TARGET_SCRIPTS_DIR}"
-log "Cron entries refreshed (6 jobs tagged '${CRON_MARKER}'):"
+log "Cron entries refreshed (7 jobs tagged '${CRON_MARKER}'):"
 crontab -l | grep -F "${CRON_MARKER}" | sed -e 's/INFRA_ALERT_TOKEN="[^"]*"/INFRA_ALERT_TOKEN="***"/' \
                                               -e 's/YOOKASSA_POLL_TOKEN="[^"]*"/YOOKASSA_POLL_TOKEN="***"/' \
                                               -e 's/CHECKOUT_ABANDON_SCAN_TOKEN="[^"]*"/CHECKOUT_ABANDON_SCAN_TOKEN="***"/' \

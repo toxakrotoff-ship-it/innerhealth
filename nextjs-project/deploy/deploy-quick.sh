@@ -16,10 +16,9 @@ docker_compose() {
 source "$(dirname "$0")/ops/disk-guard.sh"
 acquire_docker_ops_lock
 
-# TARGET_FREE_MB — цель очистки (6 ГБ). ABSOLUTE_MIN_FREE_MB — жёсткий минимум для сборки.
+# TARGET_FREE_MB — порог предупреждения (6 ГБ). ABSOLUTE_MIN_FREE_MB — жёсткий минимум для сборки.
 TARGET_FREE_MB="${TARGET_FREE_MB:-6144}"
 ABSOLUTE_MIN_FREE_MB="${ABSOLUTE_MIN_FREE_MB:-3072}"
-POST_BUILD_TARGET_FREE_MB="${POST_BUILD_TARGET_FREE_MB:-6144}"
 NO_CACHE="${NO_CACHE:-0}"
 SKIP_VPS_SAFEGUARDS="${SKIP_VPS_SAFEGUARDS:-0}"
 
@@ -88,7 +87,6 @@ cd "$DEPLOY_DIR"
 
 ensure_app_secrets
 
-cleanup_docker_cache_if_needed "${TARGET_FREE_MB}"
 require_free_disk_mb "${ABSOLUTE_MIN_FREE_MB}" "${TARGET_FREE_MB}"
 save_docker_rollback_images
 
@@ -124,11 +122,6 @@ docker_compose up -d --force-recreate --no-build max-bot max-bot-sprint
 
 log "Recreating nginx (pick up new host/domain config)..."
 docker_compose up -d --force-recreate nginx
-
-log "Removing old telegram-bot image (if still present)..."
-docker image rm nextjs-project-telegram-bot:latest || true
-
-cleanup_docker_cache_if_needed "${POST_BUILD_TARGET_FREE_MB}"
 
 ensure_vps_safeguards
 
