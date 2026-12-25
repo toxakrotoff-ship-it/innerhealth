@@ -17,7 +17,6 @@ interface OrganizationJsonLd {
 interface ProductJsonLd {
   '@context': 'https://schema.org'
   '@type': 'Product'
-  '@id'?: string
   name: string
   description?: string
   image?: string | string[]
@@ -144,7 +143,6 @@ export function buildOrganizationJsonLd(
 
 export function buildProductJsonLd(params: {
   settings: Record<string, string>
-  entityId?: string
   product: {
     title: string
     description: string | null
@@ -172,7 +170,6 @@ export function buildProductJsonLd(params: {
   const jsonLd: ProductJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    ...(params.entityId ? { '@id': params.entityId } : {}),
     name: params.product.title,
     offers: {
       '@type': 'Offer',

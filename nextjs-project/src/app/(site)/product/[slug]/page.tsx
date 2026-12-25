@@ -6,7 +6,6 @@ import * as productService from '@/services/product.service'
 import * as productRelationService from '@/services/product-relation.service'
 import * as productDocumentService from '@/services/product-document.service'
 import { parseProductGalleryPhotos } from '@/lib/product-gallery'
-import { productAnchor, productAnchorUrl } from '@/lib/product-anchor'
 import { getSettingsMap } from '@/services/settings.service'
 import { buildProductJsonLd } from '@/lib/schema-org'
 import { BreadcrumbJsonLd } from '@/components/site/breadcrumb-json-ld'
@@ -143,8 +142,7 @@ export default async function ProductPage({ params }: PageProps) {
   // редактируемой настройки schema_org_url: та не гарантированно заполнена
   // для каждого бренда и раньше приводила к тому, что offers.url на
   // sprintpower.ru указывал на innerhealth.ru.
-  const url = `${getBrandSiteUrl(brandId).replace(/\/+$/, '')}/product/${encodeURIComponent(slug)}`
-  const anchor = productAnchor(brandId, product.id)
+  const url = `${getBrandSiteUrl(brandId).replace(/\/+$/, '')}/product/${slug}`
   const imageUrls = photos.map((p) => p.url)
   const seoDescription =
     normalizeSeoDescription(product.seoDescr, 200) ??
@@ -152,7 +150,6 @@ export default async function ProductPage({ params }: PageProps) {
     `Купить ${product.title} в интернет-магазине ${getBrandSiteConfig(brandId).title}. Доставка по России.`
   const productJsonLd = buildProductJsonLd({
     settings,
-    entityId: anchor ? productAnchorUrl(url, anchor) : undefined,
     product: {
       title: product.title,
       description: seoDescription,
@@ -170,7 +167,7 @@ export default async function ProductPage({ params }: PageProps) {
   })
 
   return (
-    <section id={anchor} className={isSprintTheme ? 'bg-[#060A14] py-6' : 'scroll-mt-28'}>
+    <section className={isSprintTheme ? 'bg-[#060A14] py-6' : ''}>
       <BreadcrumbJsonLd items={breadcrumbItems} currentPath={productPath} />
       <ProductPageContent
         product={product}

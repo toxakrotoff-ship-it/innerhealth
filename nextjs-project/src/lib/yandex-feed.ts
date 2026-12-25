@@ -3,7 +3,6 @@ import type { BrandId } from '@/lib/brand/brand'
 import { productBelongsToBrandScope } from '@/lib/brand/brand-scope'
 import { getBrandSiteConfig, getBrandSiteUrl } from '@/lib/brand/site-branding'
 import { parseProductGalleryPhotos } from '@/lib/product-gallery'
-import { productAnchor, productAnchorUrl } from '@/lib/product-anchor'
 import { sanitizeProductText } from '@/lib/sanitize-text'
 import { isYcpProductEligible } from '@/lib/ycp/product-eligibility'
 
@@ -98,10 +97,9 @@ export function buildYandexFeed(input: {
     const price = Math.round(product.price * 100) / 100
     if (price <= 0) continue
     if (isYcpProductEligible(product)) checkoutEligibleCount++
-    const url = `${baseUrl}/product/${encodeURIComponent(product.slug)}`
     const fields = [
       element('name', product.title),
-      element('url', productAnchorUrl(url, productAnchor(input.brandId, product.id))),
+      element('url', `${baseUrl}/product/${encodeURIComponent(product.slug)}`),
       element('price', price),
     ]
     // Yandex accepts integer oldprice and discounts between 5% and 75%.

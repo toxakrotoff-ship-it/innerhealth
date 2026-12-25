@@ -4,7 +4,6 @@ vi.mock('server-only', () => ({}))
 
 import {
   buildOrganizationJsonLd,
-  buildProductJsonLd,
   buildWebSiteJsonLdWithOverrides,
   isSchemaOrgEnabled,
 } from '@/lib/schema-org'
@@ -24,17 +23,6 @@ describe('isSchemaOrgEnabled', () => {
     expect(isSchemaOrgEnabled({ schema_org_enabled: '1' })).toBe(true)
     expect(isSchemaOrgEnabled({ schema_org_enabled: 'true' })).toBe(true)
   })
-})
-
-it('identifies the product by its anchored URL without changing the offer URL', () => {
-  const url = 'https://innerhealth.ru/product/collagen'
-  const params = {
-    settings: {}, images: [], url,
-    product: { title: 'Коллаген', description: null, price: 900, quantity: 1, brand: null, sku: null },
-  }
-  const entityId = url + '#product-abc'
-  expect(buildProductJsonLd({ ...params, entityId })).toMatchObject({ '@id': entityId, offers: { url } })
-  expect(buildProductJsonLd(params)).not.toHaveProperty('@id')
 })
 
 describe('buildOrganizationJsonLd', () => {
