@@ -7,7 +7,7 @@ const product: FeedProduct = {
   id: 'product-cuid', brand: null, slug: 'collagen', title: 'Коллаген & витамин C',
   description: '<p>Состав &amp; свойства</p>', text: null,
   photo: '/uploads/collagen.jpg', photos: null, price: 900, priceOld: 1000,
-  quantity: 5, sku: 'COL-1', isDraft: false, weight: 300, length: 200, width: 100, height: 50,
+  quantity: 5, sku: 'COL-1', isDraft: false, isPartner: false, weight: 300, length: 200, width: 100, height: 50,
   categories: [{ categoryId: category.id }],
 }
 const now = new Date('2026-12-02T09:00:00Z')
@@ -33,6 +33,20 @@ describe('Yandex YML feed', () => {
     expect($('dimensions').text()).toBe('20/10/5')
     expect($('param[name="is_checkout_enabled"]').text()).toBe('false')
     expect($('oldprice').text()).toBe('1000')
+  })
+
+  it('pairs the brand with the SKU only for own goods and distinguishes packs from shipping weight', () => {
+    const $ = load(feed([
+      { ...product, brand: 'inner', title: 'Кордицепс - Порошок 100 г' },
+      { ...product, id: 'partner', brand: 'inner', isPartner: true, title: 'Биойодин 150, 90 пастилок' },
+      { ...product, id: 'legacy', title: 'Коллаген 90г (Ultra Pure)' },
+    ]).xml, { xml: true })
+    expect($('vendor').length).toBe(1)
+    expect($('offer[id="product-cuid"] vendor').text()).toBe('Inner Health')
+    expect($('vendorCode').first().text()).toBe('COL-1')
+    expect($('param[name="Вес нетто"]').map((_, el) => $(el).text()).get()).toEqual(['100', '90'])
+    expect($('param[name="Форма выпуска"]').map((_, el) => $(el).text()).get()).toEqual(['Порошок', 'Пастилки'])
+    expect($('param[name="Количество в упаковке"]').text()).toBe('90')
   })
 
   it('excludes drafts, the other storefront, zero stock, and incomplete offers', () => {

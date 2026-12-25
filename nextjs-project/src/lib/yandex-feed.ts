@@ -27,6 +27,8 @@ export interface FeedProduct {
   priceOld: number | null
   quantity: number | null
   sku: string | null
+  isPartner: boolean
+  barcode?: string
   isDraft: boolean
   weight: number | null
   length: number | null
@@ -47,6 +49,22 @@ export function escapeFeedXml(value: string): string {
 
 function element(name: string, value: string | number): string {
   return `<${name}>${escapeFeedXml(String(value))}</${name}>`
+}
+
+// Shipping weight includes packaging. Only publish the pack size stated on the card.
+function packParams(title: string): string[] {
+  const params: string[] = []
+  const mass = title.match(/(?:^|\s)([1-9]\d*)\s*г(?=\s|$|[.,)])/iu)
+  if (mass) params.push(`<param name="Вес нетто" unit="г">${mass[1]}</param>`)
+  const count = title.match(/(?:^|\s)([1-9]\d*)\s+(капсул|пастилок|таблеток)(?=\s|$|[.,)])/iu)
+  if (count) {
+    params.push(`<param name="Количество в упаковке" unit="шт">${count[1]}</param>`)
+    const form = { капсул: 'Капсулы', пастилок: 'Пастилки', таблеток: 'Таблетки' }[count[2].toLowerCase()]
+    params.push(`<param name="Форма выпуска">${form}</param>`)
+  } else if (/(?:^|\s)порошок\s/iu.test(title)) {
+    params.push('<param name="Форма выпуска">Порошок</param>')
+  }
+  return params
 }
 
 /** Category IDs must be positive integers <=18 digits; hashing keeps them stable across exports. */
@@ -109,8 +127,14 @@ export function buildYandexFeed(input: {
     }
     fields.push(element('currencyId', 'RUR'), element('categoryId', categoryNumber(categoryId)),
       ...pictures.map(url => element('picture', url)), element('description', description))
+    if (input.brandId === 'inner' && product.brand === 'inner' && !product.isPartner) {
+      fields.push(element('vendor', config.title))
+    }
     if (product.sku?.trim()) fields.push(element('vendorCode', product.sku))
-    // Do not mistake a database storefront tag or an affiliate product for its manufacturer.
+    if (input.brandId === 'inner') {
+      if (product.barcode) fields.push(element('barcode', product.barcode))
+      fields.push(...packParams(product.title))
+    }
     fields.push(`<param name="is_checkout_enabled">${input.checkoutEnabledForProduct?.(product) === true}</param>`)
     if (product.weight != null && product.weight > 0) fields.push(element('weight', product.weight / 1000))
     const dimensions = [product.length, product.width, product.height]
