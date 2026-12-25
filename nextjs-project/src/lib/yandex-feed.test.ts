@@ -25,7 +25,7 @@ describe('Yandex YML feed', () => {
     expect($('offer').attr('available')).toBe('true')
     expect($('offer name').text()).toBe(product.title)
     expect($('description').text()).toBe('Состав & свойства')
-    expect($('offer url').text()).toBe('https://innerhealth.ru/product/collagen')
+    expect($('offer url').text()).toBe('https://innerhealth.ru/product/collagen#product-product-cuid')
     expect($('picture').text()).toBe('https://innerhealth.ru/uploads/collagen.jpg')
     expect($('category').attr('id')).toMatch(/^[1-9]\d{0,17}$/)
     expect($('categoryId').text()).toBe($('category').attr('id'))
