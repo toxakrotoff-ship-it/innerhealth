@@ -190,7 +190,10 @@ ym(${metrikaCounterId}, 'init', {${metrikaInitOptions}});
           }
         />
         {hostBrandId === 'inner' ? (
-          <meta name="yandex-verification" content="870f8651339fd2ca" />
+          <>
+            <meta name="yandex-verification" content="870f8651339fd2ca" />
+            <meta name="yandex-verification" content="8503a58f02cef460" />
+          </>
         ) : null}
         <style
           dangerouslySetInnerHTML={{
