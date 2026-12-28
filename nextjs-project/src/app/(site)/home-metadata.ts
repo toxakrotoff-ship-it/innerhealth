@@ -33,17 +33,26 @@ export function buildHomeMetadata({
     }
   }
 
+  const title = 'Сухие бульоны, коллаген и функциональные грибы'
+  const shareTitle = `${title} | ${siteConfig.title}`
+  const description =
+    'Говяжий и куриный бульоны в порошке, костный бульон в стиках, пептиды коллагена и грибы в капсулах. Интернет-магазин Inner Health с доставкой по России.'
+
   return {
-    title: 'Главная',
-    description:
-      'Inner Health: бульоны, коллаген и грибные комплексы. Документы на продукцию доступны в карточках товаров. Доставка по России.',
+    title,
+    description,
     alternates: { canonical: `${normalizedSiteUrl}/` },
     openGraph: {
       type: 'website',
-      title: `${siteConfig.title} — нутриенты и здоровое питание`,
-      description:
-        'Бульоны, коллаген и грибные комплексы Inner Health. Документы на продукцию — в карточках товаров. Доставка по России.',
+      title: shareTitle,
+      description,
       url: `${normalizedSiteUrl}/`,
+      images: [imageUrl],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: shareTitle,
+      description,
       images: [imageUrl],
     },
   }

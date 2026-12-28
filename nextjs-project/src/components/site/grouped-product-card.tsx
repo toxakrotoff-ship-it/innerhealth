@@ -21,6 +21,10 @@ interface GroupedProductCardProps {
   showDetailsButton?: boolean
 }
 
+function variantHref(variant: ProductListingGroup['variants'][number]) {
+  return variant.slug ? `/product/${variant.slug}` : `/product/id/${variant.id}`
+}
+
 export function GroupedProductCard({
   group,
   priority = false,
@@ -35,9 +39,8 @@ export function GroupedProductCard({
   )
   const isUnavailable =
     activeVariant.quantity != null && activeVariant.quantity <= 0 && !activeVariant.isPreorderEnabled
-  const defaultDetailHref = activeVariant.slug ? `/product/${activeVariant.slug}` : `/product/id/${activeVariant.id}`
+  const detailHref = variantHref(activeVariant)
   const isSprintTheme = activeVariant.brand === 'sprint-power'
-  const detailHref = defaultDetailHref
   const activePhotoSrc = activeVariant.photo
     ? activeVariant.photo.startsWith('http://') || activeVariant.photo.startsWith('https://')
       ? activeVariant.photo
@@ -137,27 +140,52 @@ export function GroupedProductCard({
           )}
 
           <div className="relative z-10 mt-2 flex flex-wrap gap-1.5 md:gap-2">
-            {group.flavorOptions.map((option) => {
+            {group.flavorOptions.map((option, index) => {
               const isSelected = option.id === activeVariant.id
-              const label =
-                option.label ??
-                `${group.optionKind === 'size' ? 'Фасовка' : 'Вкус'} ${group.flavorOptions.findIndex((item) => item.id === option.id) + 1}`
+              const label = option.label ?? `${group.optionKind === 'size' ? 'Фасовка' : 'Вкус'} ${index + 1}`
+              const className = cn(
+                'rounded-full border px-2 py-0.5 text-[11px] transition-colors max-sm:px-1.5 md:px-3 md:py-1 md:text-sm 2xl:px-3.5 2xl:py-1.5 2xl:text-[0.95rem]',
+                isSelected
+                  ? isSprintTheme
+                    ? 'border-[#7AA2FF] bg-[#7AA2FF] text-slate-950'
+                    : 'border-action-blue bg-action-blue text-gray-900'
+                  : isSprintTheme
+                    ? 'border-slate-600 text-slate-200 hover:border-slate-400'
+                    : 'border-gray-300 text-gray-600 hover:border-gray-400'
+              )
+              const variant = group.variants.find((item) => item.id === option.id)
+              if (showDetailsButton && !isSprintTheme && variant) {
+                return (
+                  <a
+                    key={option.id}
+                    href={variantHref(variant)}
+                    className={className}
+                    aria-label={`${group.baseTitle}, ${label}`}
+                    aria-current={isSelected ? 'true' : undefined}
+                    onClick={(event) => {
+                      // Keep modified clicks native so a variant can open in a separate tab.
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      setSelectedId(option.id)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== ' ') return
+                      event.preventDefault()
+                      setSelectedId(option.id)
+                    }}
+                  >
+                    {label}
+                  </a>
+                )
+              }
               return (
                 <button
                   key={option.id}
                   type="button"
                   onClick={() => setSelectedId(option.id)}
-                  className={cn(
-                    'rounded-full border px-2 py-0.5 text-[11px] transition-colors max-sm:px-1.5 md:px-3 md:py-1 md:text-sm 2xl:px-3.5 2xl:py-1.5 2xl:text-[0.95rem]',
-                    isSelected
-                      ? isSprintTheme
-                        ? 'border-[#7AA2FF] bg-[#7AA2FF] text-slate-950'
-                        : 'border-action-blue bg-action-blue text-gray-900'
-                      : isSprintTheme
-                        ? 'border-slate-600 text-slate-200 hover:border-slate-400'
-                        : 'border-gray-300 text-gray-600 hover:border-gray-400'
-                  )}
+                  className={className}
                   aria-label={`Выбрать вариант ${label}`}
+                  aria-pressed={isSelected}
                 >
                   {label}
                 </button>

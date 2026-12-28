@@ -14,7 +14,23 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { getAdminBlocksForPage } from '@/services/content-block.service'
+import { getAdminBlocksForPage, getResolvedBlocksForPage } from '@/services/content-block.service'
+
+describe('home category descriptions', () => {
+  it('uses the Inner defaults after migration and keeps later editor overrides', async () => {
+    const keys = [1, 2, 3].map((index) => `home.directions.item${index}.description`)
+    findManyMock.mockResolvedValueOnce(keys.map((key) => ({ key, text: null })))
+    const home = await getResolvedBlocksForPage('home', 'inner')
+    expect(keys.map((key) => home.find((block) => block.key === key)?.text)).toEqual([
+      expect.stringContaining('Говяжий и куриный бульоны'),
+      expect.stringContaining('коллаген II типа с витамином C'),
+      expect.stringContaining('Ежовик гребенчатый'),
+    ])
+    findManyMock.mockResolvedValueOnce([{ key: keys[0], text: 'Новая редакция' }])
+    const edited = await getResolvedBlocksForPage('home', 'inner')
+    expect(edited.find((block) => block.key === keys[0])?.text).toBe('Новая редакция')
+  })
+})
 
 describe('getAdminBlocksForPage', () => {
   beforeEach(() => {

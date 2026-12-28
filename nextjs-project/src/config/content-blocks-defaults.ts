@@ -709,7 +709,7 @@ export const CONTENT_BLOCK_DEFAULTS: ContentBlockDefault[] = [
     key: 'home.directions.item1.description',
     label: 'Направление 1 — описание',
     type: 'short',
-    text: 'Сухие костные и мясные бульоны российского производства для ежедневного рациона и удобного приготовления.',
+    text: 'Говяжий и куриный бульоны в порошке, куриный костный бульон в стиках.',
   },
   {
     page: 'home',
@@ -764,7 +764,7 @@ export const CONTENT_BLOCK_DEFAULTS: ContentBlockDefault[] = [
     key: 'home.directions.item2.description',
     label: 'Направление 2 — описание',
     type: 'short',
-    text: 'Пептидный коллаген в понятных форматах с подробной информацией о составе и способе применения.',
+    text: 'Пептиды коллагена в порошке и коллаген II типа с витамином C в таблетках.',
   },
   {
     page: 'home',
@@ -819,7 +819,7 @@ export const CONTENT_BLOCK_DEFAULTS: ContentBlockDefault[] = [
     key: 'home.directions.item3.description',
     label: 'Направление 3 — описание',
     type: 'short',
-    text: 'Продукты из ежовика, рейши, кордицепса и других функциональных грибов российского производства.',
+    text: 'Ежовик гребенчатый, кордицепс военный, рейши, траметес и лисичка жёлтая.',
   },
   {
     page: 'home',

@@ -12,7 +12,16 @@ describe('buildHomeMetadata', () => {
       siteUrl: 'https://innerhealth.ru/',
     })
 
+    expect(metadata.title).toBe('Сухие бульоны, коллаген и функциональные грибы')
+    expect(metadata.description).toContain('Говяжий и куриный бульоны')
+    expect(metadata.alternates?.canonical).toBe('https://innerhealth.ru/')
+    const shareCopy = {
+      title: `${metadata.title} | Inner Health`,
+      description: metadata.description,
+    }
+    expect(metadata.twitter).toMatchObject({ ...shareCopy, card: 'summary_large_image' })
     expect(metadata.openGraph).toMatchObject({
+      ...shareCopy,
       type: 'website',
       url: 'https://innerhealth.ru/',
       images: ['https://innerhealth.ru/hero-portrait.png?v=2'],
@@ -30,6 +39,7 @@ describe('buildHomeMetadata', () => {
       siteUrl: 'https://sprintpower.ru',
     })
 
+    expect(metadata.title).toBe('Главная')
     expect(metadata.openGraph?.images).toEqual(['https://sprintpower.ru/sprint-power-mockup.png'])
   })
 })
