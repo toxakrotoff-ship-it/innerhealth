@@ -232,7 +232,10 @@ export async function POST(request: Request) {
     const session = await getServerSession(authOptions)
     const userId = session?.user?.id ?? null
 
+    // Optional attribution must never change validation or payment processing.
+    const visit = request.headers.get('x-store-visit')
     const order = await orderService.createOrderWithItemsAndShipping({
+      ...(visit && /^v1-[a-f0-9-]{36}$/.test(visit) ? { analyticsVisitId: visit } : {}),
       total,
       deliverySum,
       promoCodeId: promoCodeId || null,

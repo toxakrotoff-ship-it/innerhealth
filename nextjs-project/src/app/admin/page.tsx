@@ -8,11 +8,8 @@ import { AdminStatsRefreshButton } from './components/AdminStatsRefreshButton'
 import { buildFallbackTrafficRowsByPath } from './admin-stats-helpers'
 import type { BrandId } from '@/lib/brand/brand'
 import { resolveAdminBrand, ACTIVE_BRAND_COOKIE_NAME, ADMIN_BRAND_COOKIE_NAME } from '@/lib/brand/brand-context'
-import { isSprintPowerBrand } from '@/lib/brand/brand-scope'
-import {
-  buildFunnelStatsFromCounts,
-  fetchDistinctFunnelCounts,
-} from '@/lib/analytics/funnel-stats'
+import { salesFunnel } from '@/lib/analytics/sales-funnel'
+import { SalesFunnel } from './components/SalesFunnel'
 
 export const dynamic = 'force-dynamic'
 
@@ -74,7 +71,7 @@ function getDateRange(
   }
 
   if (period === 'all') return { isCustom: false }
-  const to = new Date()
+  const to = parseDateParam(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' })) ?? new Date()
   to.setHours(23, 59, 59, 999)
   const from = new Date(to)
   from.setHours(0, 0, 0, 0)
@@ -101,18 +98,6 @@ interface PageStatWithCtr extends PageStat {
   ctr: number | null
 }
 
-interface FunnelStat {
-  date: Date
-  step: string
-  count: number
-  conversionToNext: number | null
-}
-
-interface FunnelDateGroup {
-  dateKey: string
-  rows: FunnelStat[]
-}
-
 async function getSummary(
   period: PeriodKey,
   activeBrand: BrandId,
@@ -125,16 +110,6 @@ async function getSummary(
         _sum: { pageViews: number | null; sessions: number | null; clicks: number | null }
       }>
     }
-    dailyFunnelStats?: {
-      findMany: (args: unknown) => Promise<
-        Array<{
-          date: Date
-          step: string
-          count: number
-          conversionToNext: number | null
-        }>
-      >
-    }
     analyticsEvent?: {
       count: (args: unknown) => Promise<number>
       groupBy: (args: unknown) => Promise<
@@ -145,20 +120,12 @@ async function getSummary(
         }>
       >
     }
-    order: {
-      count: (args: unknown) => Promise<number>
-    }
   }
 
-  const hasAnalytics =
-    anyPrisma.dailyTrafficStats !== undefined &&
-    anyPrisma.dailyFunnelStats !== undefined
-
+  const hasAnalytics = anyPrisma.dailyTrafficStats !== undefined
   if (!hasAnalytics) {
     return {
       trafficTotal: { _sum: { pageViews: 0, sessions: 0, clicks: 0 } },
-      funnelTotal: [] as FunnelStat[],
-      ordersCount: 0,
       pageStats: [] as PageStat[],
       deviceStats: { desktop: 0, mobile: 0, tablet: 0, other: 0 } as DeviceStats,
     }
@@ -170,22 +137,10 @@ async function getSummary(
     ? { gte: from, lte: to }
     : undefined
 
-  const [trafficAggregate, funnelAggregate, ordersCount, deviceAggregate] = await Promise.all([
+  const [trafficAggregate, deviceAggregate] = await Promise.all([
     anyPrisma.dailyTrafficStats.aggregate({
       where: dateWhere ? { brand: activeBrand, date: dateWhere } : { brand: activeBrand },
       _sum: { pageViews: true, sessions: true, clicks: true },
-    }),
-    anyPrisma.dailyFunnelStats.findMany({
-      where: dateWhere ? { brand: activeBrand, date: dateWhere } : { brand: activeBrand },
-      orderBy: [{ date: 'desc' }, { step: 'asc' }],
-      // Без лимита при фильтре по периоду (до ~4 строк на день). Для «всё время» — последние 30 дней.
-      ...(dateWhere ? {} : { take: 120 }),
-    }),
-    anyPrisma.order.count({
-      where: {
-        ...(dateWhere ? { createdAt: dateWhere } : {}),
-        brand: isSprintPowerBrand(activeBrand) ? 'sprint-power' : 'inner',
-      },
     }),
     prisma.dailyDeviceStats.aggregate({
       where: dateWhere ? { brand: activeBrand, date: dateWhere } : { brand: activeBrand },
@@ -202,7 +157,6 @@ async function getSummary(
     (trafficAggregate._sum.pageViews ?? 0) > 0 ||
     (trafficAggregate._sum.sessions ?? 0) > 0 ||
     (trafficAggregate._sum.clicks ?? 0) > 0
-  const aggregateHasFunnelData = funnelAggregate.length > 0
 
   const sumD = deviceAggregate._sum.desktop ?? 0
   const sumM = deviceAggregate._sum.mobile ?? 0
@@ -296,27 +250,22 @@ async function getSummary(
   const hasTrafficRowsFromAggregate = trafficRowsFromAggregate.length > 0
 
   let trafficTotal = trafficAggregate
-  let funnelTotal = funnelAggregate
   let trafficRows = trafficRowsFromAggregate
 
   // Каждая часть статистики имеет независимый fallback на сырые события.
-  // Это важно: иначе пустая воронка перекрывает уже агрегированный трафик и
-  // длинный период (90 дней) показывает меньше, чем короткий (30 дней),
-  // потому что сырые события хранятся ограниченное время (ANALYTICS_EVENT_KEEP_LAST_DAYS).
+  // Сырые события хранятся ограниченное время, поэтому агрегаты имеют приоритет.
   const needTrafficTotalFallback = !aggregateHasTrafficData
-  const needFunnelFallback = !aggregateHasFunnelData
   const needPathRowsFallback = !hasTrafficRowsFromAggregate
 
   if (
     anyPrisma.analyticsEvent &&
-    (needTrafficTotalFallback || needFunnelFallback || needPathRowsFallback)
+    (needTrafficTotalFallback || needPathRowsFallback)
   ) {
     const [
       totalPageViewsRaw,
       totalClicksRaw,
       pageViewByPathRaw,
       clickByPathRaw,
-      funnelCountsRaw,
     ] = await Promise.all([
       needTrafficTotalFallback
         ? anyPrisma.analyticsEvent.count({
@@ -358,14 +307,6 @@ async function getSummary(
             _count: { _all: true },
           })
         : Promise.resolve([] as Array<{ path?: string | null; _count: { _all: number } }>),
-      needFunnelFallback
-        ? fetchDistinctFunnelCounts({
-            brand: activeBrand,
-            ...(dateWhere
-              ? { occurredAtGte: dateWhere.gte, occurredAtLte: dateWhere.lte }
-              : {}),
-          })
-        : Promise.resolve(new Map<string, number>()),
     ])
 
     if (needTrafficTotalFallback) {
@@ -398,13 +339,6 @@ async function getSummary(
       })
     }
 
-    if (needFunnelFallback) {
-      funnelTotal = buildFunnelStatsFromCounts({
-        brand: activeBrand,
-        date: from ?? new Date(),
-        counts: funnelCountsRaw,
-      })
-    }
   }
 
   const pageMap = new Map<string, PageStat>()
@@ -418,7 +352,7 @@ async function getSummary(
 
   const pageStats = Array.from(pageMap.values()).sort((a, b) => b.pageViews - a.pageViews)
 
-  return { trafficTotal, funnelTotal, ordersCount, pageStats, deviceStats }
+  return { trafficTotal, pageStats, deviceStats }
 }
 
 export default async function AdminPage({
@@ -426,16 +360,6 @@ export default async function AdminPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>> | Record<string, string | string[] | undefined>
 }) {
-  const getFunnelStepLabel = (step: string): string => {
-    const stepLabels: Record<string, string> = {
-      PAGE_VIEW: 'Просмотр страницы',
-      CART_ADD: 'Добавление в корзину',
-      CHECKOUT_START: 'Начало оформления',
-      ORDER_CREATED: 'Заказ создан',
-    }
-    return stepLabels[step] ?? step
-  }
-
   const resolvedSearchParams = (await Promise.resolve(searchParams)) ?? {}
   const periodParam =
     typeof resolvedSearchParams.period === 'string'
@@ -487,7 +411,7 @@ export default async function AdminPage({
   const headerStore = await headers()
   const cookieStore = await cookies()
   const activeBrand = resolveAdminBrand({
-    forwardedBrand: headerStore.get('x-brand'),
+    forwardedBrand: headerStore.get('x-admin-url-brand') ?? headerStore.get('x-brand'),
     adminBrandCookie: cookieStore.get(ADMIN_BRAND_COOKIE_NAME)?.value ?? null,
     activeBrandCookie: cookieStore.get(ACTIVE_BRAND_COOKIE_NAME)?.value ?? null,
     host: headerStore.get('x-forwarded-host') || headerStore.get('host'),
@@ -496,7 +420,12 @@ export default async function AdminPage({
   const adminBasePath = `/${process.env.ADMIN_SECRET_PATH ?? 'admin'}/${activeBrand}`
 
   const { from, to, isCustom } = getDateRange(period, fromParam, toParam)
-  const { trafficTotal, funnelTotal, ordersCount, pageStats, deviceStats } = await getSummary(period, activeBrand, fromParam, toParam)
+  const moscowBoundary = (d: Date | undefined, end = false) => d
+    ? new Date(formatDateInputValue(d) + (end ? 'T23:59:59.999+03:00' : 'T00:00:00+03:00')) : undefined
+  const [{ trafficTotal, pageStats, deviceStats }, report] = await Promise.all([
+    getSummary(period, activeBrand, fromParam, toParam),
+    salesFunnel(activeBrand, moscowBoundary(from), moscowBoundary(to, true)),
+  ])
   const pageStatsWithCtr: PageStatWithCtr[] = pageStats.map((row) => ({
     ...row,
     ctr: row.pageViews > 0 ? Math.round((row.clicks / row.pageViews) * 100) : null,
@@ -519,20 +448,6 @@ export default async function AdminPage({
   })
   const visiblePageStats = showAllPageStats ? sortedPageStats : sortedPageStats.slice(0, 5)
   const hasHiddenPageStats = sortedPageStats.length > 5
-  const funnelByDate = funnelTotal.reduce<FunnelDateGroup[]>((acc, row) => {
-    const dateKey = row.date.toISOString().slice(0, 10)
-    const lastGroup = acc.length > 0 ? acc[acc.length - 1] : undefined
-    if (lastGroup && lastGroup.dateKey === dateKey) {
-      lastGroup.rows.push(row)
-      return acc
-    }
-
-    acc.push({
-      dateKey,
-      rows: [row],
-    })
-    return acc
-  }, [])
   const tableSearchParams = new URLSearchParams()
   if (periodParam) tableSearchParams.set('period', periodParam)
   if (fromParam) tableSearchParams.set('from', fromParam)
@@ -634,7 +549,7 @@ export default async function AdminPage({
             </p>
           </div>
           <div className="card">
-            <p className="text-sm text-gray-500 mb-1.5">Сессии (условно)</p>
+            <p className="text-sm text-gray-500 mb-1.5">Сессии по страницам (сумма)</p>
             <p className="text-2xl font-semibold">
               {trafficTotal._sum.sessions ?? 0}
             </p>
@@ -648,10 +563,12 @@ export default async function AdminPage({
           <div className="card">
             <p className="text-sm text-gray-500 mb-1.5">Заказы (всего создано)</p>
             <p className="text-2xl font-semibold">
-              {ordersCount}
+              {report.created}
             </p>
           </div>
         </div>
+
+        <SalesFunnel report={report} />
 
         <div className="grid gap-4 md:grid-cols-[2fr,1fr]">
           <div className="card min-w-0">
@@ -818,104 +735,6 @@ export default async function AdminPage({
           </div>
         </div>
 
-        <div className="card">
-          <h2 className="text-lg font-semibold mb-4">Воронка за последние дни</h2>
-          <div className="space-y-3.5 md:hidden">
-            {funnelByDate.map((group) => (
-              <div key={group.dateKey} className="rounded-lg border border-gray-200 bg-white p-4">
-                <div className="mb-2 border-b border-gray-200 pb-2">
-                  <p className="text-xs uppercase tracking-wide text-gray-500">Дата</p>
-                  <p className="text-sm font-semibold text-gray-900">{group.dateKey}</p>
-                </div>
-                <div className="space-y-3">
-                  {group.rows.map((row) => (
-                    <div key={`${group.dateKey}-${row.step}`} className="rounded-md border border-gray-100 bg-gray-50 p-3">
-                      <div className="flex items-center justify-between gap-3 text-sm">
-                        <span className="text-gray-600">Шаг</span>
-                        <span className="font-medium text-gray-900 text-right">{getFunnelStepLabel(row.step)}</span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-3 text-sm">
-                        <span className="text-gray-600">Кол-во</span>
-                        <span className="font-semibold text-gray-900">{row.count}</span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-3 text-sm">
-                        <span className="text-gray-600">Конверсия</span>
-                        <span className="font-semibold text-gray-900">
-                          {row.conversionToNext != null ? `${Math.round(row.conversionToNext * 100)}%` : '—'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {funnelTotal.length === 0 && (
-              <div className="rounded-lg border border-gray-200 bg-white px-4 py-4 text-sm text-gray-500 text-center">
-                Данных пока нет. После появления событий и запуска агрегации здесь появится воронка.
-              </div>
-            )}
-          </div>
-          <div className="hidden w-full max-w-full overflow-hidden md:block">
-            <table className="table table-horizontal w-full table-fixed">
-              <colgroup>
-                <col className="w-[120px]" />
-                <col className="w-auto" />
-                <col className="w-[100px]" />
-                <col className="w-[200px]" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                    Дата
-                  </th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                    Шаг
-                  </th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                    Кол-во
-                  </th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                    Конверсия в следующий шаг
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {funnelByDate.flatMap((group) => [
-                  (
-                    <tr key={`group-${group.dateKey}`} className="bg-gray-50">
-                      <td colSpan={4} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-600">
-                        {group.dateKey}
-                      </td>
-                    </tr>
-                  ),
-                  ...group.rows.map((row) => (
-                    <tr key={`${group.dateKey}-${row.step}`} className="border-b border-gray-100">
-                      <td className="px-4 py-2 text-sm text-gray-400">—</td>
-                      <td className="px-4 py-2 text-sm text-gray-700 break-words">{getFunnelStepLabel(row.step)}</td>
-                      <td className="px-4 py-2 text-sm text-gray-700 tabular-nums">{row.count}</td>
-                      <td className="px-4 py-2 text-sm text-gray-700 tabular-nums">
-                        {row.conversionToNext != null
-                          ? `${Math.round(row.conversionToNext * 100)}%`
-                          : '—'}
-                      </td>
-                    </tr>
-                  )),
-                ])}
-                {funnelTotal.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-4 py-4 text-sm text-gray-500 text-center"
-                    >
-                      Данных пока нет. После появления событий и запуска агрегации
-                      здесь появится воронка.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
       </div>
     </div>
   )

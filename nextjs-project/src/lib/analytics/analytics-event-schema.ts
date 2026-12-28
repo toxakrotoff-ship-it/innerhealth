@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const analyticsEventTypeSchema = z.enum([
   'PAGE_VIEW',
+  'PRODUCT_VIEW',
   'CLICK',
   'CART_ADD',
   'CHECKOUT_START',

@@ -71,7 +71,8 @@ export function PageViewTracker() {
     if (lastPathRef.current === fullPath) return
     lastPathRef.current = fullPath
 
-    const anonId = getAnonId()
+    let anonId
+    try { anonId = getAnonId() } catch { /* Local storage is optional */ }
     const activeBrand = resolveClientSiteBrandFromWindow()
     const width = window.innerWidth
     const deviceType = detectAnalyticsDeviceType({

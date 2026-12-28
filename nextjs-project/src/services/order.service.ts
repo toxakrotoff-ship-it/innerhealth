@@ -705,6 +705,7 @@ export interface CreateOrderShippingParams {
 
 /** Create order with items and shipping in a transaction. */
 export async function createOrderWithItemsAndShipping(params: {
+  analyticsVisitId?: string;
   total: number;
   /** Стоимость доставки при оформлении (как в ЮKassa и корзине). */
   deliverySum?: number | null;
@@ -814,6 +815,7 @@ export async function createOrderWithItemsAndShipping(params: {
     const created = await tx.order.create({
       data: {
         brand: resolveDbBrand(params.brandId),
+        analyticsVisitId: params.analyticsVisitId,
         total: params.total,
         deliverySum:
           params.deliverySum != null && Number.isFinite(params.deliverySum) && params.deliverySum >= 0

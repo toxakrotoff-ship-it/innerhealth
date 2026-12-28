@@ -26,6 +26,7 @@ import {
 } from '@/lib/mappers/user-address-to-shipping'
 import { applyPhoneMask, validatePhoneRu } from '@/lib/phone-mask'
 import { validateEmail } from '@/lib/validations/contact'
+import { currentVisit } from '@/lib/analytics/visit'
 import { logAnalyticsEvent } from '@/lib/analytics/analytics-client'
 import { logCartDebug } from '@/lib/cart-debug-log'
 import { bindCartActivitySession, flushCartActivity } from '@/lib/cart-activity-client'
@@ -160,6 +161,7 @@ export function CartPageContent({
   // поэтому не в zustand-сторе. Ref, т.к. используется только внутри fire-and-forget
   // обработчиков и не должен вызывать перерендер.
   const checkoutSessionIdRef = useRef<string | null>(null)
+  const [trackingReady, setTrackingReady] = useState(false)
   const checkoutSessionStartedRef = useRef(false)
   const pageMountedTrackedRef = useRef(false)
   const checkoutContactSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -188,13 +190,32 @@ export function CartPageContent({
   // Открываем checkout-tracking сессию при первом непустом состоянии корзины —
   // трекинг не должен блокировать/задерживать основной UX оформления.
   useEffect(() => {
-    if (checkoutSessionStartedRef.current || items.length === 0) return
+    if (checkoutSessionStartedRef.current) return
+    const lines = items.filter(i => !i.isGift)
+    if (!lines.length) return
     checkoutSessionStartedRef.current = true
     void startCheckoutSession(brandId).then((sessionId) => {
       checkoutSessionIdRef.current = sessionId
       bindCartActivitySession(sessionId, brandId)
+      setTrackingReady(Boolean(sessionId))
     })
-  }, [brandId, items.length])
+    logAnalyticsEvent({
+      type: 'CHECKOUT_START', path: '/cart',
+      meta: { productIds: lines.map(i => i.productId) },
+    })
+    if (brandId !== 'sprint-power') {
+      reachMetrikaGoal('begin_checkout', { itemCount: lines.length })
+      pushMetrikaEcommerceEvent({
+        event: 'begin_checkout',
+        ecommerce: {
+          currency: 'RUB',
+          value: lines.every(i => i.price != null)
+            ? lines.reduce((sum, line) => sum + (line.price ?? 0) * line.quantity, 0) : undefined,
+          items: lines.map(i => ({ item_id: i.productId, item_name: i.title, price: i.price, quantity: i.quantity })),
+        },
+      })
+    }
+  }, [brandId, items])
 
   function handleCdekWarmup() {
     warmupCdekWidget({ brandId, items })
@@ -415,10 +436,13 @@ export function CartPageContent({
           : 0
   // Итого к оплате = (сумма товаров со скидкой) + доставка; доставка всегда без скидки
   const totalWithDelivery = total + deliverySum
+  // Zero is a valid quote. Only an unresolved rate is null in the checkout snapshot.
+  const trackedRate = deliveryMethod === 'pickup' ? 0 : deliveryMethod === 'ozon_pvz'
+    ? ozonSelection?.deliverySum : deliveryMethod === 'cdek_pvz' ? pvzTariff?.deliverySum : doorTariff?.deliverySum
 
   // Синхронизация снимка корзины (debounce) — только последнее состояние, не история.
   useEffect(() => {
-    if (!checkoutSessionIdRef.current) return
+    if (!trackingReady || !items.length) return
     if (checkoutCartSyncTimerRef.current) clearTimeout(checkoutCartSyncTimerRef.current)
     checkoutCartSyncTimerRef.current = setTimeout(() => {
       const sessionId = checkoutSessionIdRef.current
@@ -434,14 +458,14 @@ export function CartPageContent({
           })),
         cartTotal: totalWithDelivery,
         deliveryMethod,
-        deliverySum: deliverySum > 0 ? deliverySum : undefined,
+        deliverySum: trackedRate ?? null,
         promoCode: promoResult?.valid ? promoResult.code : undefined,
       })
     }, CHECKOUT_CART_SYNC_DEBOUNCE_MS)
     return () => {
       if (checkoutCartSyncTimerRef.current) clearTimeout(checkoutCartSyncTimerRef.current)
     }
-  }, [brandId, items, itemsSignature, deliveryMethod, deliverySum, totalWithDelivery, promoResult])
+  }, [trackingReady, brandId, items, itemsSignature, deliveryMethod, trackedRate, totalWithDelivery, promoResult])
   const selectedDeliveryTariff = deliveryMethod === 'cdek_pvz' ? pvzTariff : doorTariff
   const rawCityCode = selectedCity?.code ?? (selectedCity as { city_code?: number } | null)?.city_code
   const cityCode =
@@ -664,6 +688,7 @@ export function CartPageContent({
           deliveryMethodForSavedAddress === 'cdek_pvz'
             ? 'Ошибка расчёта СДЭК ПВЗ'
             : 'Ошибка расчёта СДЭК до двери'
+        logCartDebug({ scope: 'cart', event: 'saved_tariff_failed' })
         setDeliveryError(e instanceof Error ? e.message : fallbackMessage)
         if (deliveryMethodForSavedAddress === 'cdek_pvz') {
           setPvzTariff(null)
@@ -860,34 +885,13 @@ export function CartPageContent({
     if (comment.trim()) address = `${address}\nКомментарий: ${comment.trim()}`
     setSubmitting(true)
     try {
-      if (brandId !== 'sprint-power') {
-        const nonGiftItems = items.filter((i) => i.isGift !== true)
-        reachMetrikaGoal('begin_checkout', {
-          deliveryMethod,
-          itemCount: nonGiftItems.length,
-          totalWithDelivery,
-        })
-        pushMetrikaEcommerceEvent({
-          event: 'begin_checkout',
-          ecommerce: {
-            currency: 'RUB',
-            value: totalWithDelivery,
-            shipping: deliverySum,
-            items: nonGiftItems.map((i) => ({
-              item_id: i.productId,
-              item_name: i.title,
-              price: i.price ?? 0,
-              quantity: i.quantity,
-            })),
-          },
-        })
-      }
+      const visit = currentVisit()
       const orderEndpoint = brandId
         ? `/api/orders?brand=${encodeURIComponent(brandId)}`
         : '/api/orders'
       const res = await fetch(orderEndpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(visit ? { 'x-store-visit': visit.id } : {}) },
         body: JSON.stringify({
           items: items
             .filter((i) => i.isGift !== true)
@@ -983,16 +987,6 @@ export function CartPageContent({
           // ignore
         }
         useCartStore.getState().clearCart()
-        logAnalyticsEvent({
-          type: 'CHECKOUT_START',
-          path: '/cart',
-          meta: {
-            totalWithDelivery,
-            deliveryMethod,
-            orderId: data.id,
-            paymentFlow: 'yookassa',
-          },
-        })
         window.location.href = data.confirmationUrl
         return
       }
@@ -1001,16 +995,6 @@ export function CartPageContent({
       if (brandId !== 'sprint-power') {
         reachMetrikaGoal('order_created', { totalWithDelivery, deliveryMethod })
       }
-      logAnalyticsEvent({
-        type: 'CHECKOUT_START',
-        path: '/cart',
-        meta: {
-          totalWithDelivery,
-          deliveryMethod,
-          orderId: data.id,
-          paymentFlow: 'without_yookassa',
-        },
-      })
       logAnalyticsEvent({
         type: 'ORDER_CREATED',
         path: '/cart',
@@ -1241,6 +1225,7 @@ export function CartPageContent({
                 <label className={cn('flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border p-3', isSprintTheme ? 'border-slate-600 hover:bg-slate-800/60' : 'border-gray-200 hover:bg-gray-50')}>
                   <input type="radio" name="checkout-delivery-kind" checked={deliveryMethod === 'ozon_pvz'} className="h-4 w-4"
                     onChange={() => {
+                      logCartDebug({ scope: 'cart', event: 'delivery_mode_changed', data: { deliveryMethod: 'ozon_pvz', previous: deliveryMethod } })
                       setDeliveryMethod('ozon_pvz')
                       setOzonQuote(null)
                       setDeliveryError(null)

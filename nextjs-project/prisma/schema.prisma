@@ -375,6 +375,7 @@ model OrderItem {
 }
 
 model Order {
+  analyticsVisitId    String?
   unfWork             UnfWork?
   id                  String        @id @default(cuid())
   /// Короткий публичный номер заказа для UI/писем/уведомлений (не используется в связях БД)
@@ -1349,6 +1350,23 @@ model Redirect {
   @@index([brand, sourcePath])
 }
 
+/// Narrow attribution history, independent of raw click-log retention.
+model SalesTouch {
+  id           String   @id @default(cuid())
+  brand        String
+  visit        String
+  occurredAt   DateTime
+  channel      String
+  device       String
+  step         String
+  productId    String?
+  price        Float?
+  availability String?
+
+  @@index([brand, occurredAt])
+  @@index([occurredAt])
+}
+
 model AnalyticsEvent {
   id         String             @id @default(cuid())
   brand      String             @default("inner")
@@ -1430,6 +1448,7 @@ enum ReviewStatus {
 }
 
 enum AnalyticsEventType {
+  PRODUCT_VIEW
   PAGE_VIEW
   CLICK
   CART_ADD

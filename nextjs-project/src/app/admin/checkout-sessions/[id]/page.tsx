@@ -91,6 +91,17 @@ function eventMetadataText(metadata: unknown): string | null {
 }
 
 const CART_ACTION_LABELS: Record<string, string> = {
+  ozon_points_loaded: 'Загрузились ПВЗ Ozon',
+  ozon_points_failed: 'Ошибка загрузки ПВЗ Ozon',
+  ozon_map_failed: 'Ошибка карты Ozon',
+  ozon_map_empty: 'ПВЗ Ozon без координат',
+  ozon_pvz_chosen: 'Выбран ПВЗ Ozon',
+  ozon_phone_required: 'Расчёт Ozon ждёт корректный телефон',
+  ozon_quote_start: 'Запрошен тариф Ozon',
+  ozon_quote_ready: 'Получен тариф Ozon',
+  ozon_quote_failed: 'Ошибка расчёта Ozon',
+  ozon_quote_expired: 'Истёк срок тарифа Ozon',
+  saved_tariff_failed: 'Ошибка тарифа СДЭК по сохранённому адресу',
   page_mounted: 'Открыл корзину',
   cart_quantity_changed: 'Изменил количество товара',
   cart_item_removed: 'Удалил товар из корзины',

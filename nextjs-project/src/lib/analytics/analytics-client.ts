@@ -1,5 +1,6 @@
 'use client'
 
+import { currentVisit } from './visit'
 import type { AnalyticsEventInput } from '@/lib/analytics/analytics-event-schema'
 
 export interface AnalyticsEventClientInput
@@ -44,31 +45,24 @@ async function flushQueue() {
 }
 
 export function logAnalyticsEvent(event: AnalyticsEventClientInput): void {
+  if (typeof window === 'undefined') return
+  const visit = currentVisit()
   queue.push({
     ...event,
+    path: event.path.split(/[?#]/)[0].slice(0, 1024) || '/',
+    pageTitle: event.pageTitle?.slice(0, 512),
+    sessionId: visit?.id,
+    meta: { ...event.meta, channel: visit?.channel, deviceType: visit?.deviceType },
     occurredAt: event.occurredAt ?? new Date(),
   })
-  scheduleFlush()
+  if (queue.length >= 20 || event.type === 'CHECKOUT_START') void flushQueue()
+  else scheduleFlush()
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', () => {
-    if (queue.length === 0) return
-    const toSend = queue
-    queue = []
-    try {
-      navigator.sendBeacon(
-        ANALYTICS_ENDPOINT,
-        JSON.stringify(
-          toSend.map((event) => ({
-            ...event,
-            occurredAt: event.occurredAt?.toISOString() ?? new Date().toISOString(),
-          }))
-        )
-      )
-    } catch {
-      // ignore
-    }
+  // pagehide works with the back-forward cache. Mobile browsers may only send visibilitychange.
+  window.addEventListener('pagehide', () => void flushQueue())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushQueue()
   })
 }
-

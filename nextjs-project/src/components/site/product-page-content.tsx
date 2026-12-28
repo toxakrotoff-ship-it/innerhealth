@@ -310,7 +310,11 @@ export function ProductPageContent({
         isInverted={isSprintTheme}
         hideCurrentPageOnMobile
       />
-      <RecentlyViewedTracker productId={product.id} />
+      <RecentlyViewedTracker
+        productId={product.id}
+        price={product.price}
+        availability={isUnavailable ? 'unavailable' : isOutOfStock ? 'preorder' : 'available'}
+      />
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
         <div
           className={cn(

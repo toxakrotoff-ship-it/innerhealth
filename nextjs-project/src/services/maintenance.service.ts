@@ -63,6 +63,9 @@ export async function cleanupExpiredAuthAndTwoFactorTokens(): Promise<void> {
         expiresAt: { lt: now },
       },
     }),
+    prisma.salesTouch.deleteMany({
+      where: { occurredAt: { lt: new Date(now.getTime() - 90 * 86400000) } },
+    }),
     prisma.analyticsEvent.deleteMany({
       where: {
         occurredAt: { lt: getAnalyticsDeletionCutoff(now) },

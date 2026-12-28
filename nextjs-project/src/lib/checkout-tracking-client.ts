@@ -48,7 +48,7 @@ export function patchCheckoutCart(
     items: Array<{ productId: string; title?: string; quantity: number; price: number }>
     cartTotal?: number
     deliveryMethod?: string
-    deliverySum?: number
+    deliverySum?: number | null
     promoCode?: string
   }
 ): void {

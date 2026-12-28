@@ -1,5 +1,7 @@
 'use client'
 
+import { trackCartActivity } from '@/lib/cart-activity-client'
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type {} from './yandex-map-pvz'
 
@@ -205,6 +207,11 @@ export function OzonPointsMap({ points, selectedId, apiKey, onSelect }: Props) {
       previousSelected.current = selected?.id ?? null
     } catch { setError(true) }
   }, [layer, selectedId, pointsById])
+
+  useEffect(() => {
+    if (!hasPoints) trackCartActivity({ scope: 'cart', action: 'ozon_map_empty' })
+    else if (!key || error) trackCartActivity({ scope: 'cart', action: 'ozon_map_failed' })
+  }, [hasPoints, error, key])
 
   const message = !hasPoints ? 'Для этих пунктов пока нет координат. Выберите «Заполнить вручную».'
     : !key || error ? mapError : !layer ? 'Загружаем карту…' : null

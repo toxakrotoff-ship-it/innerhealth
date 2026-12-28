@@ -1,6 +1,17 @@
 // Only named UI transitions are persisted. Free-form text, addresses, contact data,
 // error messages and stacks never enter the checkout timeline.
 export const cartActivityActions = [
+  'ozon_points_loaded',
+  'ozon_points_failed',
+  'ozon_map_failed',
+  'ozon_map_empty',
+  'ozon_pvz_chosen',
+  'ozon_phone_required',
+  'ozon_quote_start',
+  'ozon_quote_ready',
+  'ozon_quote_failed',
+  'ozon_quote_expired',
+  'saved_tariff_failed',
   'page_mounted', 'cart_quantity_changed', 'cart_item_removed',
   'promo_apply_started', 'promo_apply_result', 'saved_address_selected',
   'saved_address_used', 'saved_address_cleared', 'contact_field_completed',
@@ -27,8 +38,8 @@ export interface CartActivityEvent {
 }
 
 const stringValues: Record<string, readonly string[]> = {
-  deliveryMethod: ['pickup', 'cdek_pvz', 'cdek_door'],
-  previous: ['pickup', 'cdek_pvz', 'cdek_door'],
+  deliveryMethod: ['pickup', 'cdek_pvz', 'cdek_door', 'ozon_pvz'],
+  previous: ['pickup', 'cdek_pvz', 'cdek_door', 'ozon_pvz'],
   mode: ['map', 'manual'],
   field: ['fullName', 'phone', 'email'],
   reason: ['missing_contact', 'invalid_phone', 'invalid_email', 'missing_city_code',

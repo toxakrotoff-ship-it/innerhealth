@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { recordSalesTouches } from '@/lib/analytics/sales-touch'
 import crypto from 'crypto'
 import {
   analyticsEventInputArraySchema,
@@ -90,11 +91,12 @@ export async function POST(request: Request) {
       )
     }
 
+    await recordSalesTouches(events, requestBrand)
     if (events.length === 1) {
       const [input] = events
       await createAnalyticsEvent({
         ...input,
-        brand: input.brand ?? requestBrand,
+        brand: requestBrand,
         ipHash,
         userAgent,
       })
@@ -105,7 +107,7 @@ export async function POST(request: Request) {
     const result = await createAnalyticsEventsBatch(
       events.map((event) => ({
         ...event,
-        brand: event.brand ?? requestBrand,
+        brand: requestBrand,
         ipHash,
         userAgent,
       }))

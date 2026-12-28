@@ -22,7 +22,7 @@ export const checkoutCartBodySchema = z.object({
   items: z.array(checkoutCartItemSnapshotSchema).max(MAX_ITEMS),
   cartTotal: z.number().min(0).optional(),
   deliveryMethod: z.string().max(50).optional(),
-  deliverySum: z.number().min(0).optional(),
+  deliverySum: z.number().min(0).nullable().optional(),
   promoCode: z.string().trim().max(50).optional(),
 })
 
