@@ -18,6 +18,7 @@ export function extractPlainTextFromTipTap(root: unknown, maxChars: number = DEF
     if (!node || typeof node !== 'object') return ''
     const n = node as TipTapNode
     if (n.type === 'text') return n.text ?? ''
+    if (n.type === 'hardBreak') return '\n'
     if (!Array.isArray(n.content)) return ''
 
     const inner = n.content.map(fromNode).join('')
@@ -34,8 +35,6 @@ export function extractPlainTextFromTipTap(root: unknown, maxChars: number = DEF
       case 'bulletList':
       case 'orderedList':
         return inner.trim() ? `${inner}\n` : ''
-      case 'hardBreak':
-        return '\n'
       case 'image':
         return ''
       default:
@@ -97,6 +96,6 @@ export function postDescriptionFromContent(content: unknown, title: string): str
   if (lead.length <= 160) return lead
   const prefix = lead.slice(0, 159)
   const end = Math.max(prefix.lastIndexOf('. '), prefix.lastIndexOf('? '), prefix.lastIndexOf('! '))
-  if (end >= 85) return prefix.slice(0, end + 1)
+  if (end >= 60) return prefix.slice(0, end + 1)
   return prefix.replace(/\s+\S*$/, '').replace(/[,;:—–-]+$/, '').trimEnd() + '…'
 }

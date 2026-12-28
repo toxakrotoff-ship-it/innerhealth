@@ -26,6 +26,18 @@ describe('Inner search markup', () => {
     expect(excerpt.length).toBeLessThanOrEqual(160)
   })
 
+  it('separates a repeated heading and the first paragraph across leaf hard breaks', () => {
+    const lead = 'Запечённая тыква даёт сладость, имбирь — лёгкую остроту, а бульон объединяет вкус.'
+    const nodes = [
+      { type: 'text', text: 'Тыквенный суп' },
+      { type: 'hardBreak' },
+      { type: 'hardBreak' },
+      { type: 'text', text: lead },
+    ]
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: nodes }] }
+    expect(postDescriptionFromContent(doc, 'Тыквенный суп')).toBe(lead)
+  })
+
   it('falls back to the post title for an empty document', () => {
     expect(postDescriptionFromContent(null, 'Рецепт')).toBe('Рецепт')
   })
