@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { editorFields, PostInputError } from '@/lib/post-editor-fields';
 import { sanitizeTipTapJsonForStorage } from '@/lib/sanitize-tiptap-json';
 import { requireAdminSession } from '@/lib/require-admin';
 import { slugify, slugifyUnique } from '@/lib/slugify';
@@ -7,6 +8,7 @@ import * as postService from '@/services/post.service';
 import { resolveAdminBrandFromRequest } from '@/lib/brand/brand-request';
 
 const postPostSchema = z.object({
+  ...editorFields,
   title: z.string().min(1, 'Title is required').transform((s) => s.trim()),
   slug: z.string().transform((s) => s.trim()).optional(),
   type: z.enum(['article', 'news']).default('news'),
@@ -58,6 +60,11 @@ export async function POST(request: Request) {
     const content = sanitizeTipTapJsonForStorage(body.content ?? { type: 'doc', content: [] });
 
     const post = await postService.createPost({
+      seoTitle: body.seoTitle,
+      seoDescription: body.seoDescription,
+      authorName: body.authorName,
+      authorRole: body.authorRole,
+      authorUrl: body.authorUrl,
       title: body.title,
       slug,
       type: body.type,
@@ -65,10 +72,11 @@ export async function POST(request: Request) {
       content,
       previewImage: body.previewImage ?? null,
       published: body.published,
-    }, brandId);
+    }, brandId, body.productIds);
 
     return NextResponse.json(post);
   } catch (error) {
+    if (error instanceof PostInputError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error creating post:', error);
     return NextResponse.json(
       { error: 'Failed to create post' },

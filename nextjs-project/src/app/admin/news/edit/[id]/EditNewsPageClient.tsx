@@ -10,9 +10,12 @@ import type { UploadedImage } from '../../components/EditorMediaPanel';
 import type { JSONContent } from '@tiptap/core';
 import { sanitizeTipTapJsonForStorage } from '@/lib/sanitize-tiptap-json';
 
+import { useAdminBrand } from '@/app/admin/context/admin-brand';
+import { PostSearchPanel, type SearchFields } from '../../components/PostSearchPanel';
+
 type PostType = 'news' | 'article';
 
-interface Post {
+interface Post extends Partial<SearchFields> {
   id: string;
   title: string;
   slug: string;
@@ -41,12 +44,13 @@ interface EditNewsPageClientProps {
 export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
   const router = useRouter();
   const base = useAdminBasePath();
+  const brand = useAdminBrand();
   const id = postId;
 
-  const [, setPost] = useState<Post | null>(null);
+  const [original, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [formData, setFormData] = useState<{
+  const [formData, setFormData] = useState<SearchFields & {
     title: string;
     slug: string;
     excerpt: string;
@@ -59,7 +63,7 @@ export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
 
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/admin/posts/${id}`, { credentials: 'include' })
+    fetch(`/api/admin/posts/${id}?brand=${brand}`, { credentials: 'include' })
       .then((res) => {
         if (!res.ok) throw new Error('Не удалось загрузить пост');
         return res.json();
@@ -67,6 +71,12 @@ export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
       .then((data: Post) => {
         setPost(data);
         setFormData({
+          seoTitle: data.seoTitle ?? '',
+          seoDescription: data.seoDescription ?? '',
+          authorName: data.authorName ?? '',
+          authorRole: data.authorRole ?? '',
+          authorUrl: data.authorUrl ?? '',
+          productIds: data.productIds ?? [],
           title: data.title,
           slug: data.slug,
           excerpt: data.excerpt ?? '',
@@ -78,7 +88,7 @@ export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Ошибка'))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, brand]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target;
@@ -88,22 +98,22 @@ export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!id || !formData) return;
+    if (!id || !formData || !original) return;
     setError(null);
     try {
-      const res = await fetch(`/api/admin/posts/${id}`, {
+      const res = await fetch(`/api/admin/posts/${id}?brand=${brand}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          title: formData.title,
-          slug: formData.slug,
-          excerpt: formData.excerpt || undefined,
-          type: formData.type,
+        body: JSON.stringify(Object.fromEntries(Object.entries({
+          ...formData,
           content: sanitizeTipTapJsonForStorage(formData.content),
-          previewImage: formData.previewImage || undefined,
-          published: formData.published,
-        }),
+          authorRole: formData.authorName.trim() ? formData.authorRole : '',
+          authorUrl: formData.authorName.trim() ? formData.authorUrl : '',
+        }).filter(([key, value]) => {
+          const previous = key === 'content' ? normalizeContent(original.content) : original[key as keyof Post] ?? '';
+          return JSON.stringify(value) !== JSON.stringify(previous);
+        }).map(([key, value]) => [key, value === '' ? null : value]))),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Ошибка сохранения');
@@ -119,6 +129,7 @@ export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
     );
   }
 
+  if (!loading && !formData && error) return <p role="alert">{error}</p>;
   if (loading || !formData) {
     return <div className="p-8">Загрузка...</div>;
   }
@@ -243,6 +254,9 @@ export function EditNewsPageClient({ postId }: EditNewsPageClientProps) {
               onMediaUploaded={(img) => setEditorUploadedMedia((prev) => [...prev, img])}
             />
           </div>
+
+          <PostSearchPanel id={id} data={formData}
+            change={fields => setFormData(prev => prev ? { ...prev, ...fields } : prev)} />
 
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 text-sm">

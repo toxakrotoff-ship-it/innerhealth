@@ -11,6 +11,9 @@ import { useAdminBasePath } from '@/app/admin/context/admin-base-path';
 import type { JSONContent } from '@tiptap/core';
 import { sanitizeTipTapJsonForStorage } from '@/lib/sanitize-tiptap-json';
 
+import { useAdminBrand } from '@/app/admin/context/admin-brand';
+import { PostSearchPanel, emptySearchFields } from '../components/PostSearchPanel';
+
 type PostType = 'news' | 'article';
 
 const defaultContent: JSONContent = { type: 'doc', content: [] };
@@ -27,11 +30,13 @@ function hasContent(content: JSONContent | null): boolean {
 export default function NewNewsPage() {
   const router = useRouter();
   const base = useAdminBasePath();
+  const brand = useAdminBrand();
   const searchParams = useSearchParams();
   const typeFromUrl = searchParams.get('type');
   const initialType: PostType = typeFromUrl === 'article' ? 'article' : 'news';
 
   const [formData, setFormData] = useState({
+    ...emptySearchFields,
     title: '',
     slug: '',
     excerpt: '',
@@ -47,6 +52,7 @@ export default function NewNewsPage() {
   const isDirty = useMemo(
     () =>
       Boolean(
+        formData.seoTitle || formData.seoDescription || formData.authorName || formData.productIds.length ||
         formData.title.trim() ||
           formData.excerpt.trim() ||
           formData.slug.trim() ||
@@ -86,11 +92,13 @@ export default function NewNewsPage() {
     setError(null);
     try {
       setLoading(true);
-      const response = await fetch('/api/admin/posts', {
+      const response = await fetch(`/api/admin/posts?brand=${brand}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: formData.title,
+          ...formData,
+          authorRole: formData.authorName.trim() ? formData.authorRole : '',
+          authorUrl: formData.authorName.trim() ? formData.authorUrl : '',
           slug: formData.slug || undefined,
           excerpt: formData.excerpt || undefined,
           type: formData.type,
@@ -232,6 +240,9 @@ export default function NewNewsPage() {
               onMediaUploaded={(img) => setEditorUploadedMedia((prev) => [...prev, img])}
             />
           </div>
+
+          <PostSearchPanel data={formData}
+            change={fields => setFormData(prev => prev ? { ...prev, ...fields } : prev)} />
 
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 text-sm">

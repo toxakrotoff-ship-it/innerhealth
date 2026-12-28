@@ -81,6 +81,7 @@ model Product {
   isFeaturedInHits                     Boolean           @default(false)
   /// Партнёрский (аффилиатный) продукт — показывать бейдж «Партнёр» на карточке
   isPartner                            Boolean           @default(false)
+  postLinks                            PostProduct[]
   cartItems                            CartItem[]
   orderItems                           OrderItem[]
   categories                           ProductCategory[]
@@ -950,7 +951,25 @@ model OzonDeliveryPointCache {
   @@index([brand, syncedAt])
 }
 
+model PostProduct {
+  postId    String
+  productId String
+  sortOrder Int
+  post      Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([postId, productId])
+  @@index([productId])
+}
+
 model Post {
+  seoTitle        String?
+  seoDescription  String?
+  seoUpdatedAt    DateTime?
+  authorName      String?
+  authorRole      String?
+  authorUrl       String?
+  productLinks    PostProduct[]
   id           String   @id @default(cuid())
   title        String
   slug         String   @unique

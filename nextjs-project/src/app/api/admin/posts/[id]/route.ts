@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { editorFields, PostInputError } from '@/lib/post-editor-fields';
 import type { Prisma } from '@prisma/client';
 import { requireAdminSession } from '@/lib/require-admin';
 import * as postService from '@/services/post.service';
@@ -8,6 +9,7 @@ import { sanitizeTipTapJsonForStorage } from '@/lib/sanitize-tiptap-json';
 import { formatPostUpdateError } from '@/lib/post-update-error';
 
 const putPostSchema = z.object({
+  ...editorFields,
   title: z.string().min(1).transform((s) => s.trim()).optional(),
   slug: z.string().transform((s) => s.trim()).optional(),
   type: z.enum(['article', 'news']).optional(),
@@ -70,10 +72,14 @@ export async function PUT(
     if (body.previewImage !== undefined) data.previewImage = body.previewImage;
     if (body.published !== undefined) data.published = body.published;
 
-    const post = await postService.updatePost(id, data, brandId);
+    for (const key of ['seoTitle', 'seoDescription', 'authorName', 'authorRole', 'authorUrl'] as const) {
+      if (body[key] !== undefined) data[key] = body[key];
+    }
+    const post = await postService.updatePost(id, data, brandId, body.productIds);
 
     return NextResponse.json(post);
   } catch (error) {
+    if (error instanceof PostInputError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error updating post:', error);
     const { message, status } = formatPostUpdateError(error);
     return NextResponse.json({ error: message }, { status });

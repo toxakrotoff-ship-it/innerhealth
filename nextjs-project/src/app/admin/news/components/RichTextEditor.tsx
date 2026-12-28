@@ -535,7 +535,7 @@ export function RichTextEditor({
       prevValueRef.current = str;
       const current = JSON.stringify(editor.getJSON());
       if (current !== str) {
-        editor.commands.setContent(value ?? undefined);
+        editor.commands.setContent(value ?? undefined, { emitUpdate: false });
       }
     }
   }, [value, editor]);

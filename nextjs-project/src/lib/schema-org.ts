@@ -273,12 +273,13 @@ function toAbsoluteMediaUrl(siteOrigin: string, imageUrl: string | null | undefi
  */
 export function buildNewsArticleGeoStructuredData(params: {
   settings: Record<string, string>
+  author: { name: string; '@type': string; url?: string; jobTitle?: string }
   post: {
     title: string
     type: string
     createdAt: Date
     updatedAt: Date
-    excerpt: string | null
+    description: string
     previewImage: string | null
   }
   /** Absolute canonical document URL (https://...) */
@@ -301,11 +302,7 @@ export function buildNewsArticleGeoStructuredData(params: {
   const articleType = isNews ? 'NewsArticle' : 'Article'
   const published = params.post.createdAt.toISOString()
   const modified = params.post.updatedAt.toISOString()
-  const description =
-    params.post.excerpt?.trim() ||
-    (isNews
-      ? 'Публикация Inner Health: новости магазина и полезная информация.'
-      : 'Материал Inner Health о здоровье, питании и нутриентах.')
+  const description = params.post.description
 
   const absoluteImage = toAbsoluteMediaUrl(params.siteOrigin, params.post.previewImage)
   const wordCount = params.articleBodyPlain.trim().split(/\s+/).filter(Boolean).length
@@ -322,24 +319,12 @@ export function buildNewsArticleGeoStructuredData(params: {
     }
   }
 
-  const author: Record<string, unknown> = {
-    '@type': 'Organization',
-    name: orgName,
-    url: siteUrl,
-  }
+  const author = params.author
 
   const webPageId = `${params.canonicalUrl}#webpage`
   const articleId = `${params.canonicalUrl}#article`
-  const origin = params.siteOrigin.replace(/\/+$/, '')
-  const licenseUrl = `${origin}/oferta`
-  const privacyUrl = `${origin}/privacy`
   const year = Math.max(params.post.createdAt.getFullYear(), params.post.updatedAt.getFullYear())
   const copyrightNotice = `© ${year} ${orgName}. Первоисточник: ${params.canonicalUrl}`
-
-  const keywords =
-    params.post.type === 'news'
-      ? ['Inner Health', 'новости', 'здоровье', 'нутриенты']
-      : ['Inner Health', 'статья', 'здоровье', 'питание', 'нутриенты']
 
   const webPage: Record<string, unknown> = {
     '@type': 'WebPage',
@@ -355,7 +340,6 @@ export function buildNewsArticleGeoStructuredData(params: {
     },
     datePublished: published,
     dateModified: modified,
-    license: licenseUrl,
   }
   if (absoluteImage) {
     webPage.primaryImageOfPage = {
@@ -370,7 +354,7 @@ export function buildNewsArticleGeoStructuredData(params: {
     mainEntityOfPage: { '@id': webPageId },
     headline: params.post.title,
     description,
-    abstract: params.post.excerpt?.trim() || description.slice(0, 280),
+    abstract: description,
     inLanguage: 'ru-RU',
     isAccessibleForFree: true,
     datePublished: published,
@@ -380,7 +364,6 @@ export function buildNewsArticleGeoStructuredData(params: {
     publisher,
     copyrightHolder: { '@type': 'Organization', name: orgName, url: siteUrl },
     articleSection: isNews ? 'Новости' : 'Статьи',
-    keywords: keywords.join(', '),
     about: {
       '@type': 'Thing',
       name: 'Здоровье, нутриенты и сбалансированное питание',
@@ -389,8 +372,6 @@ export function buildNewsArticleGeoStructuredData(params: {
       '@type': 'SpeakableSpecification',
       cssSelector: ['#geo-article-title', '#geo-article-root'],
     },
-    license: licenseUrl,
-    publishingPrinciples: privacyUrl,
     copyrightNotice,
     creditText: `Материал: ${orgName}. При цитировании укажите ссылку на ${params.canonicalUrl}`,
   }

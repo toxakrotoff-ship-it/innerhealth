@@ -41,12 +41,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       { id: 'sprint-power' as const, baseUrl: getBrandSiteUrl('sprint-power') },
     ]
   ).filter(({ id }) => id === requestBrandId)
-  const now = new Date()
 
   const entries: MetadataRoute.Sitemap = brands.flatMap(({ baseUrl }) =>
     STATIC_PATHS.map(({ path, changeFrequency, priority }) => ({
       url: path ? `${baseUrl}/${path}` : baseUrl,
-      lastModified: now,
+      // Static routes have no trustworthy edit timestamp.
       changeFrequency,
       priority,
     }))
@@ -84,7 +83,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       }),
       prisma.post.findMany({
         where: { published: true },
-        select: { slug: true, createdAt: true, updatedAt: true, type: true },
+        select: { slug: true, createdAt: true, updatedAt: true, seoUpdatedAt: true, type: true },
       }),
       prisma.seoHub.findMany({
         where: { published: true },
@@ -130,7 +129,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         if (!postInBrandScope) continue
         entries.push({
           url: `${baseUrl}${getPostPath({ type: post.type, slug: post.slug })}`,
-          lastModified: post.updatedAt,
+          lastModified: post.seoUpdatedAt && post.seoUpdatedAt > post.updatedAt ? post.seoUpdatedAt : post.updatedAt,
           changeFrequency: post.type === 'news' ? ('weekly' as const) : ('monthly' as const),
           priority: post.type === 'news' ? 0.65 : 0.6,
         })

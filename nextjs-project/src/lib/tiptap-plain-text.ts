@@ -1,5 +1,3 @@
-import 'server-only'
-
 import { stripHtmlToPlainText } from '@/lib/plain-text'
 
 interface TipTapNode {
