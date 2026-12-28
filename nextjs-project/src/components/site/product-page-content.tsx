@@ -19,6 +19,7 @@ import { AdaptiveContainer } from '@/components/ui/adaptive-container'
 import { FluidGrid } from '@/components/ui/fluid-grid'
 import { Heading1, Heading2 } from '@/components/ui/responsive-text'
 import { ScalableSpacing } from '@/components/ui/scalable-spacing'
+import { productSectionHtml } from '@/lib/product-section-html'
 import { cn } from '@/lib/utils'
 import { groupProductsForListing } from '@/lib/product-grouping'
 import { normalizeInnerProductContent, parseProductTabsJson } from '@/lib/product-tabs'
@@ -180,7 +181,7 @@ function ProductShortDescription({
   )
 
   if (looksLikeHtmlMarkup(description)) {
-    return <div className={className} dangerouslySetInnerHTML={{ __html: description }} />
+    return <div className={className} dangerouslySetInnerHTML={{ __html: isSprintTheme ? description : productSectionHtml(description) }} />
   }
 
   return (
@@ -198,7 +199,7 @@ function ProductLongTextBlock({ text, isSprintTheme }: { text: string; isSprintT
       : 'text-text [&_p]:text-text [&_li]:text-text [&_strong]:text-gray-900'
   )
   if (looksLikeHtmlMarkup(text)) {
-    return <div className={className} dangerouslySetInnerHTML={{ __html: text }} />
+    return <div className={className} dangerouslySetInnerHTML={{ __html: isSprintTheme ? text : productSectionHtml(text) }} />
   }
   return (
     <div className={className}>

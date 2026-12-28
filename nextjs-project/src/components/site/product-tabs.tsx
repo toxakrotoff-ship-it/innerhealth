@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { productSectionHtml } from '@/lib/product-section-html'
 import { cn } from '@/lib/utils'
 
 function characteristicTableClasses(isSprintTheme: boolean): string {
@@ -119,7 +120,7 @@ function TabContent({ text, isSprintTheme }: { text: string; isSprintTheme: bool
           '[&_ul]:list-disc [&_ol]:list-decimal',
           characteristicTableClasses(isSprintTheme)
         )}
-        dangerouslySetInnerHTML={{ __html: text }}
+        dangerouslySetInnerHTML={{ __html: isSprintTheme ? text : productSectionHtml(text) }}
       />
     )
   }

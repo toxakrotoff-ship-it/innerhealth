@@ -1,10 +1,11 @@
 import type { MetadataRoute } from 'next'
-import { getBrandSiteUrl } from '@/lib/brand/site-branding'
+import { getServerBrandContext } from '@/lib/brand/brand-server'
 
-export default function robots(): MetadataRoute.Robots {
+export const dynamic = 'force-dynamic'
+
+export default async function robots(): Promise<MetadataRoute.Robots> {
   const adminPath = process.env.ADMIN_SECRET_PATH || 'admin'
-  const innerUrl = getBrandSiteUrl('inner')
-  const sprintUrl = getBrandSiteUrl('sprint-power')
+  const { siteUrl } = await getServerBrandContext()
 
   return {
     rules: [
@@ -24,6 +25,6 @@ export default function robots(): MetadataRoute.Robots {
         ],
       },
     ],
-    sitemap: [`${innerUrl}/sitemap.xml`, `${sprintUrl}/sitemap.xml`],
+    sitemap: `${siteUrl}/sitemap.xml`,
   }
 }

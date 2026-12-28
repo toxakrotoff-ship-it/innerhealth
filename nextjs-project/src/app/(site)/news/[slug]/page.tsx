@@ -7,7 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { AdaptiveContainer } from '@/components/ui/adaptive-container'
 import { getSettingsMap } from '@/services/settings.service'
 import { buildNewsArticleGeoStructuredData } from '@/lib/schema-org'
-import { extractPlainTextFromPostContent } from '@/lib/tiptap-plain-text'
+import { extractPlainTextFromPostContent, postDescriptionFromContent } from '@/lib/tiptap-plain-text'
 import { Breadcrumbs } from '@/components/site/breadcrumbs'
 import { BreadcrumbJsonLd } from '@/components/site/breadcrumb-json-ld'
 import { TipTapDocRenderer } from '@/components/site/tiptap-doc-renderer'
@@ -28,6 +28,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     select: {
       title: true,
       excerpt: true,
+      content: true,
       previewImage: true,
       createdAt: true,
       updatedAt: true,
@@ -41,6 +42,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const description =
     post.excerpt?.trim() ||
+    (brandId === 'inner' && postDescriptionFromContent(post.content, post.title)) ||
     (post.type === 'news' ? `Новости ${siteTitle}.` : `Статья ${siteTitle} о здоровье и питании.`)
 
   const path = getPostPath({ type: post.type, slug })

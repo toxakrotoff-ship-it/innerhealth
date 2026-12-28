@@ -86,3 +86,17 @@ export function extractPlainTextFromPostContent(raw: unknown, maxChars: number =
   }
   return ''
 }
+
+/** Use the first substantive paragraph when the editor left the excerpt blank. */
+export function postDescriptionFromContent(content: unknown, title: string): string {
+  const paragraphs = extractPlainTextFromPostContent(content)
+    .split(/\n+/)
+    .map(line => line.replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim())
+    .filter(line => line && line.toLowerCase() !== title.trim().toLowerCase() && !line.startsWith('•'))
+  const lead = paragraphs.find(line => line.length >= 50) || paragraphs.join(' ') || title.trim()
+  if (lead.length <= 160) return lead
+  const prefix = lead.slice(0, 159)
+  const end = Math.max(prefix.lastIndexOf('. '), prefix.lastIndexOf('? '), prefix.lastIndexOf('! '))
+  if (end >= 85) return prefix.slice(0, end + 1)
+  return prefix.replace(/\s+\S*$/, '').replace(/[,;:—–-]+$/, '').trimEnd() + '…'
+}

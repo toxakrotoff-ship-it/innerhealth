@@ -55,7 +55,26 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const [categories, products, posts, hubs] = await Promise.all([
       prisma.category.findMany({
-        where: { isPublished: true },
+        where: {
+          isPublished: true,
+          // Inner promotions use a dynamic listing. Keep parents and hide empty leaves.
+          OR: [
+            { brand: 'sprint-power' },
+            { slug: 'aktsii' },
+            { children: { some: { isPublished: true } } },
+            {
+              products: {
+                some: {
+                  product: {
+                    isDraft: false,
+                    slug: { not: null },
+                    OR: [{ brand: null }, { brand: { not: SPRINT_POWER_PRODUCT_BRAND } }],
+                  },
+                },
+              },
+            },
+          ],
+        },
         select: { slug: true, updatedAt: true, brand: true },
         orderBy: { sortOrder: 'asc' },
       }),

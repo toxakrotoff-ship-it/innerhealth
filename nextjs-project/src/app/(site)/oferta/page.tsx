@@ -10,6 +10,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     // Бренд в <title> уже добавляет шаблон title.template из корневого layout —
     // добавлять его здесь ещё раз даёт "... | Inner Health | Inner Health".
+    alternates: { canonical: '/oferta' },
     title: 'Публичная оферта',
     description:
       `Публичная оферта. Договор розничной купли-продажи товаров дистанционным способом на сайте ${siteUrl}.`,

@@ -13,6 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     // Бренд в <title> уже добавляет шаблон title.template из корневого layout —
     // добавлять его здесь ещё раз даёт "... | Inner Health | Inner Health".
+    alternates: { canonical: '/privacy' },
     title: 'Политика конфиденциальности',
     description: `Политика обработки персональных данных. Порядок обработки и защиты персональных данных на сайте ${siteUrl}. Контакты: ${email}.`,
   }
