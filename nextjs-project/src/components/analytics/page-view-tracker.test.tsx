@@ -42,6 +42,40 @@ describe('PageViewTracker', () => {
     document.title = 'Catalog'
   })
 
+  it('uses the init view on entry and sends one hit per client navigation', () => {
+    window.ym = vi.fn()
+    try {
+      const view = render(<PageViewTracker />)
+      expect(window.ym).not.toHaveBeenCalled()
+      usePathnameMock.mockReturnValue('/cart')
+      useSearchParamsMock.mockReturnValue(new URLSearchParams())
+      view.rerender(<PageViewTracker />)
+      useSearchParamsMock.mockReturnValue(new URLSearchParams())
+      view.rerender(<PageViewTracker />)
+      expect(window.ym).toHaveBeenCalledExactlyOnceWith(92621260, 'hit', window.location.origin + '/cart',
+        { title: document.title, referer: window.location.origin + '/catalog' })
+      expect(logAnalyticsEventMock).toHaveBeenCalledTimes(2)
+    } finally {
+      delete window.ym
+    }
+  })
+
+  it('keeps payment receipts and account tokens out of virtual page URLs and referrers', () => {
+    window.ym = vi.fn()
+    try {
+      usePathnameMock.mockReturnValue('/account/verify-email')
+      useSearchParamsMock.mockReturnValue(new URLSearchParams('token=private'))
+      const view = render(<PageViewTracker />)
+      usePathnameMock.mockReturnValue('/cart')
+      useSearchParamsMock.mockReturnValue(new URLSearchParams('payment=return&receipt=secret&token=private'))
+      view.rerender(<PageViewTracker />)
+      expect(window.ym).toHaveBeenCalledExactlyOnceWith(92621260, 'hit', window.location.origin + '/cart?payment=return',
+        { title: document.title, referer: window.location.origin + '/account/verify-email' })
+    } finally {
+      delete window.ym
+    }
+  })
+
   it('logs page view on mount', () => {
     render(<PageViewTracker />)
 

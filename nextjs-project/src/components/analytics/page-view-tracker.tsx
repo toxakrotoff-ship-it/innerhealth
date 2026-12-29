@@ -69,6 +69,7 @@ export function PageViewTracker() {
     if (!pathname) return
     const fullPath = getFullPath(pathname, searchParams)
     if (lastPathRef.current === fullPath) return
+    const previousPath = lastPathRef.current
     lastPathRef.current = fullPath
 
     let anonId
@@ -82,9 +83,15 @@ export function PageViewTracker() {
     })
 
     const metrikaCounterId = METRIKA_COUNTER_ID_BY_BRAND[activeBrand]
-    if (metrikaCounterId && typeof window.ym === 'function') {
-      const fullUrl = `${window.location.origin}${fullPath}`
-      window.ym(metrikaCounterId, 'hit', fullUrl, { title: document.title, referer: document.referrer })
+    // The beforeInteractive init in app/layout already sends the first view.
+    if (previousPath && metrikaCounterId && typeof window.ym === 'function') {
+      const url = new URL(window.location.origin + fullPath)
+      url.searchParams.delete('token')
+      url.searchParams.delete('receipt')
+      window.ym(metrikaCounterId, 'hit', url.href, {
+        title: document.title,
+        referer: window.location.origin + previousPath.split('?')[0],
+      })
     }
 
     logAnalyticsEvent({

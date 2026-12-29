@@ -47,6 +47,9 @@ class StoreHealthTest(unittest.TestCase):
         return mock.start()
 
     def fetch(self, url):
+        if url == health.CDN_ROBOTS:
+            return (b"User-agent: *\nAllow: /_next/static/\nAllow: /_next/image?\nAllow: /uploads/\n"
+                    b"Allow: /images/\nAllow: /hero-portrait.png\nAllow: /wholesale/v37/\nDisallow: /\n")
         if url == health.BASE + "/sitemap.xml":
             rows = "".join(f"<url><loc>{loc}</loc></url>" for loc in self.locations)
             return f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'.encode()
@@ -65,6 +68,13 @@ class StoreHealthTest(unittest.TestCase):
                 self.assertEqual(report["sitemap_urls"], len(health.PAGES))
                 self.assertEqual(report["metrika"], "not_configured")
                 self.oauth.assert_not_called()
+
+    def test_cdn_stays_open_for_assets_only(self):
+        expected = self.fetch(health.CDN_ROBOTS)
+        for policy in (b"User-agent: *\nDisallow: /", expected.replace(b"Allow: /_next/image?", b""),
+                       expected.replace(b"Disallow: /", b"Allow: /"), expected + b"User-agent: Yandex\nDisallow: /"):
+            health.fetch.side_effect = lambda url: policy if url == health.CDN_ROBOTS else self.fetch(url)
+            self.assertEqual(health.collect()["issues"], ["cdn_robots_changed"])
 
     def test_missing_key_url_unsafe_sitemap_and_blocked_robots(self):
         self.locations.remove(health.BASE + "/b2b")
@@ -96,27 +106,68 @@ class StoreHealthTest(unittest.TestCase):
 
     def test_missing_and_repeated_counts_do_not_disclose_purchase_ids(self):
         health.os.environ["METRIKA_READ_TOKEN"] = "mock-token"
-        self.db.side_effect = [self.stats, ["paid-once", "paid-missing", "paid-repeat"]]
+        self.db.side_effect = [self.stats, [["paid-once", 90.01], ["paid-missing", 120], ["paid-repeat", 10]]]
         self.oauth.return_value = {
             "total_rows": 3,
-            "data": [{"dimensions": [{"name": key}], "metrics": [count]}
-                     for key, count in (("paid-once", 1), ("paid-repeat", 3), ("out-of-window", 4))],
+            "data": [{"dimensions": [{"name": key}], "metrics": [count, amount]}
+                     for key, count, amount in (("paid-once", 1, 90.01), ("paid-repeat", 3, 30), ("out-of-window", 4, 55))],
         }
         report = health.collect()
         self.assertEqual(report["issues"], ["metrika_difference"])
         result = report["metrika"]
         self.assertEqual((result["confirmed"], result["missing"], result["repeated"]), (3, 1, 1))
+        self.assertEqual(result["amount_mismatch"], 0)
+        self.assertEqual((result["compared"], result["store_rub"], result["metrika_rub"]), (1, 90.01, 90.01))
         for private in ("paid-once", "paid-missing", "paid-repeat", "out-of-window", "mock-token"):
             self.assertNotIn(private, json.dumps(report))
             self.assertNotIn(private, self.oauth.call_args.args[0])
+
+    def test_amounts_are_compared_per_purchase_to_the_kopeck_even_if_totals_match(self):
+        health.os.environ["METRIKA_READ_TOKEN"] = "mock-token"
+        self.db.side_effect = [self.stats, [["one", 10.01], ["two", 20.02], ["three", 30.03]]]
+        self.oauth.return_value = {
+            "total_rows": 3,
+            "data": [{"dimensions": [{"name": key}], "metrics": [1, amount]}
+                     for key, amount in (("two", 20.03), ("one", 10), ("three", 30.029999999999998))],
+        }
+        report = health.collect()
+        self.assertEqual(report["issues"], ["metrika_difference"])
+        result = report["metrika"]
+        self.assertEqual((result["missing"], result["repeated"], result["amount_mismatch"]), (0, 0, 2))
+        self.assertEqual((result["compared"], result["store_rub"], result["metrika_rub"]), (3, 60.06, 60.06))
+
+    def test_bad_or_absent_revenue_is_not_a_zero_or_a_missing_order(self):
+        for metrics in ([1], [1, None], [1, True], [1, "100"], [1, float("nan")], [1, float("inf")], [1, -1]):
+            with self.subTest(metrics=metrics):
+                self.oauth.return_value = {"total_rows": 1, "data": [{"dimensions": [{"name": "one"}], "metrics": metrics}]}
+                with self.assertRaises(ValueError):
+                    health.reconcile("mock-token")
+                self.db.assert_not_called()
+
+    def test_metrika_only_reads_without_saving_or_running_other_probes(self):
+        self.db.return_value = [["paid-once", 15]]
+        self.oauth.return_value = {"total_rows": 1, "data": [{"dimensions": [{"name": "paid-once"}], "metrics": [1, 15]}]}
+        with patch.object(health.sys, "argv", ["script", "--metrika-only"]), \
+                patch.object(health, "STATE") as state, patch.object(health.subprocess, "run") as launch, \
+                patch("builtins.print") as output:
+            state.__truediv__.return_value.read_text.return_value = "METRIKA_READ_TOKEN=mock-token"
+            health.main()
+            self.assertEqual(json.loads(output.call_args.args[0])["compared"], 1)
+            self.assertNotIn("paid-once", output.call_args.args[0])
+            self.assertNotIn("mock-token", output.call_args.args[0])
+            self.oauth.assert_called_once()
+            self.assertEqual(self.oauth.call_args.args[1], "mock-token")
+            health.fetch.assert_not_called()
+            state.mkdir.assert_not_called()
+            launch.assert_not_called()
 
     def test_partial_or_sampled_report_cannot_count_as_missing_purchases(self):
         health.os.environ["METRIKA_READ_TOKEN"] = "mock-token"
         for report in ({"sampled": True, "total_rows": 0}, {"total_rows": 2}, {},
                        {"total_rows": 0, "total_rows_rounded": True},
                        {"total_rows": 0, "data_lag": 3 * 86400},
-                       {"total_rows": 1, "data": [{"dimensions": [{"name": None}], "metrics": [1]}]},
-                       {"total_rows": 1, "data": [{"dimensions": [{"name": "order"}], "metrics": [None]}]}):
+                       {"total_rows": 1, "data": [{"dimensions": [{"name": None}], "metrics": [1, 1]}]},
+                       {"total_rows": 1, "data": [{"dimensions": [{"name": "order"}], "metrics": [None, 1]}]}):
             with self.subTest(report=report):
                 self.db.reset_mock()
                 self.oauth.return_value = {"data": [], **report}
@@ -133,18 +184,19 @@ class StoreHealthTest(unittest.TestCase):
             def now(cls, tz):
                 return cls(2026, 12, 31, 21, 1, tzinfo=dt.timezone.utc).astimezone(tz)
 
-        self.db.return_value = ["order"]
+        self.db.return_value = [["order", 100]]
         self.oauth.return_value = {"data": [], "total_rows": 0, "sampled": False, "data_lag": 120}
         with patch.object(health.dt, "datetime", Clock):
             result = health.reconcile("mock-token")
         self.assertEqual(result, dict(start="2026-12-24", end="2026-12-30",
-                                      confirmed=1, missing=1, repeated=0))
+                                      confirmed=1, missing=1, repeated=0, compared=0,
+                                      store_rub=0, metrika_rub=0, amount_mismatch=0))
         self.assertIn("BETWEEN DATE '2026-12-24' AND DATE '2026-12-30'", self.db.call_args.args[0])
         url = urlsplit(self.oauth.call_args.args[0])
         self.assertEqual((url.netloc, url.path), ("api-metrika.yandex.net", "/stat/v1/data"))
         self.assertEqual(parse_qs(url.query), {
             "date1": ["2026-12-23"], "date2": ["2027-01-01"], "timezone": ["+03:00"],
-            "dimensions": ["ym:s:purchaseID"], "metrics": ["ym:s:ecommercePurchases"],
+            "dimensions": ["ym:s:purchaseID"], "metrics": ["ym:s:ecommercePurchases,ym:s:ecommerceRUBConvertedRevenue"],
             "accuracy": ["full"], "ids": ["92621260"], "limit": ["10000"],
         })
 

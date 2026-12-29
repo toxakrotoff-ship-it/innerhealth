@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { CATALOG_QUERY_LIMIT } from '@/lib/catalog-search';
 
 interface SuggestionItem {
   id: string;
@@ -11,6 +12,7 @@ interface SuggestionItem {
   slug: string | null;
   sku: string | null;
   price: number;
+  available: boolean;
 }
 
 interface CatalogControlsProps {
@@ -58,12 +60,15 @@ export function CatalogControls({
   const [isOpen, setIsOpen] = useState(
     Boolean(initialQuery || minPrice != null || maxPrice != null || promoOnly || selectedBrands.length > 0 || sort !== 'newest' || view !== 'grid')
   );
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLDivElement | null>(null);
   const debouncedQ = useDebouncedValue(q, 300);
+  const brandFilter = selectedBrands.join(',');
 
   const updateParams = (patch: Record<string, string | null>) => {
+    setShowSuggestions(false);
     const params = new URLSearchParams(searchParams.toString());
-    Object.entries(patch).forEach(([key, value]) => {
+    const filters = { q: q.trim(), minPrice: draftMinPrice, maxPrice: draftMaxPrice, ...patch };
+    Object.entries(filters).forEach(([key, value]) => {
       if (value == null || value === '') params.delete(key);
       else params.set(key, value);
     });
@@ -72,32 +77,35 @@ export function CatalogControls({
   };
 
   useEffect(() => {
-    if (!debouncedQ.trim()) {
-      setSuggestions([]);
-      setLoadingSuggest(false);
-      return;
-    }
+    if (!showSuggestions || !debouncedQ.trim() || debouncedQ !== q) return;
 
     const controller = new AbortController();
     setLoadingSuggest(true);
+    const params = new URLSearchParams({ q: debouncedQ, limit: '8', sort });
+    if (brandFilter) params.set('brandFilter', brandFilter);
+    if (promoOnly) params.set('promo', '1');
+    if (draftMinPrice) params.set('minPrice', draftMinPrice);
+    if (draftMaxPrice) params.set('maxPrice', draftMaxPrice);
 
-    fetch(`/api/catalog/suggest?q=${encodeURIComponent(debouncedQ)}&limit=8`, { signal: controller.signal })
+    fetch(`/api/catalog/suggest?${params}`, { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setSuggestions(data);
+        if (!controller.signal.aborted) setSuggestions(Array.isArray(data) ? data : []);
       })
       .catch(() => {
-        setSuggestions([]);
+        if (!controller.signal.aborted) setSuggestions([]);
       })
-      .finally(() => setLoadingSuggest(false));
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingSuggest(false);
+      });
 
     return () => controller.abort();
-  }, [debouncedQ]);
+  }, [debouncedQ, q, showSuggestions, brandFilter, promoOnly, draftMinPrice, draftMaxPrice, sort]);
 
   const selectedBrandSet = useMemo(() => new Set(selectedBrands), [selectedBrands]);
   const visibleBrandOptions = useMemo(
-    () => brandOptions.filter((brand) => brand.trim().toLowerCase() !== 'inner health'),
-    [brandOptions]
+    () => brandOptions.length > 1 || selectedBrands.length > 0 ? brandOptions : [],
+    [brandOptions, selectedBrands.length]
   );
 
   const toggleBrand = (brand: string) => {
@@ -108,19 +116,14 @@ export function CatalogControls({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
-
-    const onMouseDown = (event: MouseEvent) => {
-      if (!panelRef.current) return;
-      if (!panelRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-        setShowSuggestions(false);
-      }
+    if (!showSuggestions) return;
+    // Collapsing the whole panel before click moves product links away from the pointer.
+    const onPointerDown = (event: PointerEvent) => {
+      if (!searchRef.current?.contains(event.target as Node)) setShowSuggestions(false);
     };
-
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [isOpen]);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [showSuggestions]);
 
   const inputClass = cn(
     'form-input w-full',
@@ -129,11 +132,15 @@ export function CatalogControls({
   );
 
   return (
-    <div className="mb-8" ref={panelRef}>
+    <div className="mb-8">
       <div className="mb-3 flex justify-end">
         <button
           type="button"
-          onClick={() => setIsOpen((prev) => !prev)}
+          onClick={() => {
+            setShowSuggestions(false);
+            setIsOpen((prev) => !prev);
+          }}
+          aria-expanded={isOpen}
           className={cn(
             'inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors',
             isSprintTheme
@@ -158,14 +165,23 @@ export function CatalogControls({
               : 'bg-white',
           )}
         >
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr,1fr,1fr,1fr,auto]">
-        <div className="relative">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
+        <div
+          ref={searchRef}
+          className="relative"
+          onBlur={(event) => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setShowSuggestions(false);
+          }}
+        >
           <label
+            htmlFor="catalog-search"
             className={cn('mb-1 block text-xs font-medium', isSprintTheme ? 'text-slate-400' : 'text-gray-600')}
           >
-            Поиск по названию и SKU
+            Поиск по названию или артикулу
           </label>
           <input
+            id="catalog-search"
+            maxLength={CATALOG_QUERY_LIMIT}
             type="text"
             value={q}
             onChange={(e) => {
@@ -175,15 +191,15 @@ export function CatalogControls({
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                updateParams({ q: q.trim() || null });
-                setShowSuggestions(false);
+                updateParams({});
               }
+              if (e.key === 'Escape') setShowSuggestions(false);
             }}
             onFocus={() => setShowSuggestions(true)}
-            placeholder="Например, collagen или SKU"
+            placeholder={isSprintTheme ? 'Например, протеин' : 'Например, говяжий бульон'}
             className={inputClass}
           />
-          {showSuggestions && (q.trim().length > 0 || loadingSuggest) && (
+          {showSuggestions && q.trim().length > 0 && debouncedQ === q && (
             <div
               className={cn(
                 'absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border p-2 shadow-lg',
@@ -222,6 +238,7 @@ export function CatalogControls({
                       </p>
                       <p className={cn('text-xs', isSprintTheme ? 'text-slate-400' : 'text-gray-500')}>
                         {item.price.toLocaleString('ru-RU')} ₽
+                        {!item.available && ' · Нет в наличии'}
                       </p>
                     </Link>
                   );
@@ -240,7 +257,7 @@ export function CatalogControls({
             type="number"
             value={draftMinPrice}
             onChange={(e) => setDraftMinPrice(e.target.value)}
-            onBlur={() => updateParams({ minPrice: draftMinPrice || null })}
+            onBlur={() => updateParams({})}
             placeholder="0"
             className={inputClass}
           />
@@ -255,7 +272,7 @@ export function CatalogControls({
             type="number"
             value={draftMaxPrice}
             onChange={(e) => setDraftMaxPrice(e.target.value)}
-            onBlur={() => updateParams({ maxPrice: draftMaxPrice || null })}
+            onBlur={() => updateParams({})}
             placeholder="99999"
             className={inputClass}
           />
@@ -344,7 +361,7 @@ export function CatalogControls({
                       : 'border-gray-300 text-gray-700 hover:border-action-blue hover:text-action-blue',
                 )}
               >
-                {brand}
+                {brand === 'inner' ? 'Inner Health' : brand === 'sprint-power' ? 'Sprint Power' : brand}
               </button>
             ))}
           </div>
@@ -368,7 +385,10 @@ export function CatalogControls({
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() =>
+          onClick={() => {
+            setQ('');
+            setDraftMinPrice('');
+            setDraftMaxPrice('');
             updateParams({
               q: null,
               minPrice: null,
@@ -377,8 +397,8 @@ export function CatalogControls({
               promo: null,
               sort: 'newest',
               view: 'grid',
-            })
-          }
+            });
+          }}
           className={cn(
             'rounded-full border px-4 py-2 text-sm transition-colors',
             isSprintTheme
@@ -390,10 +410,7 @@ export function CatalogControls({
         </button>
         <button
           type="button"
-          onClick={() => {
-            updateParams({ q: q.trim() || null, minPrice: draftMinPrice || null, maxPrice: draftMaxPrice || null });
-            setShowSuggestions(false);
-          }}
+          onClick={() => updateParams({})}
           className={cn(
             'rounded-full px-4 py-2 text-sm font-medium transition-colors',
             isSprintTheme

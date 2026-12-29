@@ -165,7 +165,10 @@ export function pickDefaultVariant(variants: ProductVariantForListing[]): Produc
   return available ?? sorted[0]!
 }
 
-export function groupProductsForListing(items: ProductVariantForListing[]): ProductListingItem[] {
+export function groupProductsForListing(
+  items: ProductVariantForListing[],
+  options: { preferFirstMatch?: boolean } = {}
+): ProductListingItem[] {
   const groupedByParent = new Map<string, ProductVariantForListing[]>()
   const singlesById = new Map<string, ProductVariantForListing>()
   const listingOrder: Array<{ kind: 'single'; id: string } | { kind: 'group'; parentUid: string }> = []
@@ -202,7 +205,8 @@ export function groupProductsForListing(items: ProductVariantForListing[]): Prod
       continue
     }
 
-    const defaultVariant = pickDefaultVariant(variants)
+    // Keep the ranked search match selected even when the size buttons are reordered by weight.
+    const defaultVariant = options.preferFirstMatch ? groupedVariants[0]! : pickDefaultVariant(variants)
     const defaultLabels = getBaseTitleAndFlavorLabel(defaultVariant.title)
     const flavorOptions = variants.map((variant) => {
       return {

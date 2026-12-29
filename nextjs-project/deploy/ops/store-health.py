@@ -9,12 +9,16 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from decimal import Decimal, ROUND_HALF_UP
 from html.parser import HTMLParser
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 BASE = "https://innerhealth.ru"
+CDN_ROBOTS = "https://cdn.innerhealth.ru/robots.txt"
+# Inner-CDN → Content and connection → custom robots.txt. Only assets are public to crawlers.
+CDN_ASSETS = ("/_next/static/", "/_next/image?", "/uploads/", "/images/", "/hero-portrait.png", "/wholesale/v37/")
 ROOT = pathlib.Path(os.environ.get("PROJECT_DIR", "/opt/innerhealth/nextjs-project"))
 STATE = pathlib.Path("/var/lib/innerhealth/store-health")
 PAGES = ("/", "/catalog", "/catalog/bulony", "/b2b",
@@ -74,7 +78,23 @@ def check_page(path):
     return (page.canonical.rstrip("/") == (BASE + path).rstrip("/")
             and "noindex" not in page.robots and page.title.strip() and page.h1 == 1)
 
+def matches_cdn_policy(text):
+    # Check the configured single-group policy, including the catch-all block.
+    rules = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            key, _, value = line.partition(":")
+            rules.append((key.strip().lower(), value.strip()))
+    return (rules[:1] == [("user-agent", "*")] and
+            set(rules[1:]) == {("disallow", "/"), *(("allow", path) for path in CDN_ASSETS)})
+
 def probe(pages, issues):
+    try:
+        if not matches_cdn_policy(fetch(CDN_ROBOTS).decode("utf-8-sig")):
+            issues.append("cdn_robots_changed")
+    except Exception:
+        issues.append("cdn_robots_unavailable")
     try:
         root = ET.fromstring(fetch(BASE + "/sitemap.xml"))
         locations = {loc.text for loc in root.findall("./{*}url/{*}loc")}
@@ -177,6 +197,11 @@ def webmaster(token):
             history[key][day.isoformat()] = value
     return history
 
+def kopecks(amount):
+    if type(amount) not in (int, float) or not math.isfinite(amount) or amount < 0:
+        raise ValueError("invalid revenue")
+    return int((Decimal(str(amount)) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
 def reconcile(token):
     # Only closed days. Query IDs locally, never send the internal order list to the reporting API.
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=3)))
@@ -186,7 +211,7 @@ def reconcile(token):
     # The API window also covers earlier visit starts and late purchase events.
     # Only the seven closed Moscow payment dates below contribute to the totals.
     query = urlencode(dict(ids="92621260", date1=str(start - dt.timedelta(days=1)), date2=str(today),
-                           dimensions="ym:s:purchaseID", metrics="ym:s:ecommercePurchases",
+                           dimensions="ym:s:purchaseID", metrics="ym:s:ecommercePurchases,ym:s:ecommerceRUBConvertedRevenue",
                            accuracy="full", timezone="+03:00", limit=10000))
     r = oauth("https://api-metrika.yandex.net/stat/v1/data?" + query, token)
     rows = r["data"]
@@ -197,19 +222,34 @@ def reconcile(token):
     purchases = {}
     for row in rows:
         key = row["dimensions"][0]["name"]
-        count = row["metrics"][0]
+        count, revenue = row["metrics"]
         if (not isinstance(key, str) or not key or key in purchases or type(count) not in (int, float)
                 or not math.isfinite(count) or count < 0 or count != int(count)):
             raise ValueError("invalid purchase group")
-        purchases[key] = count
+        purchases[key] = count, kopecks(revenue)
     paid = db(f"""
-       SELECT coalesce(json_agg(o.id),'[]') FROM "StorePurchase" p JOIN "Order" o ON o.id=p."orderId"
+       SELECT coalesce(json_agg(json_build_array(o.id, p.total)),'[]')
+       FROM "StorePurchase" p JOIN "Order" o ON o.id=p."orderId"
        WHERE o.brand='inner' AND o."deletedAt" IS NULL AND o.status IN ('paid','completed')
          AND (coalesce(p."capturedAt",p."confirmedAt")+interval '3 hours')::date BETWEEN DATE '{start}' AND DATE '{end}'
     """)
-    return dict(start=str(start), end=str(end), confirmed=len(paid),
-                missing=sum(not purchases.get(key) for key in paid),
-                repeated=sum(purchases.get(key, 0)>1 for key in paid))
+    # Count missing and duplicate transactions separately. Their revenue cannot be
+    # compared one-to-one, and opposite per-order errors can cancel in an aggregate.
+    missing = repeated = amount_mismatch = store_sum = metrika_sum = 0
+    for key, total in paid:
+        count, revenue = purchases.get(key, (0, 0))
+        if not count:
+            missing += 1
+        elif count > 1:
+            repeated += 1
+        else:
+            expected = kopecks(total)
+            store_sum += expected
+            metrika_sum += revenue
+            amount_mismatch += expected != revenue
+    return dict(start=str(start), end=str(end), confirmed=len(paid), missing=missing, repeated=repeated,
+                compared=len(paid) - missing - repeated, amount_mismatch=amount_mismatch,
+                store_rub=store_sum / 100, metrika_rub=metrika_sum / 100)
 
 def collect():
     now = dt.datetime.now(dt.timezone.utc)
@@ -237,7 +277,7 @@ def collect():
             continue
         try:
             report[name] = data = reader(token)
-            if name == "metrika" and (data["missing"] or data["repeated"]):
+            if name == "metrika" and (data["missing"] or data["repeated"] or data["amount_mismatch"]):
                 issues.append("metrika_difference")
             if name == "webmaster" and not any(data["TOTAL_SHOWS"].values()):
                 issues.append("no_search_impressions" if data["TOTAL_SHOWS"] else "webmaster_no_data")
@@ -251,14 +291,25 @@ def collect():
 
 def main():
     os.umask(0o077)
-    if "--save" in sys.argv:
+    metrika_only = "--metrika-only" in sys.argv
+    if "--save" in sys.argv or metrika_only:
         # Optional read-only tokens live outside the website and cron command line.
+        keys = ("METRIKA_READ_TOKEN",) if metrika_only else ("WEBMASTER_READ_TOKEN", "METRIKA_READ_TOKEN")
         config = STATE / "read.env"
         if config.is_file():
             for line in config.read_text().splitlines():
                 key, _, value = line.partition("=")
-                if key in ("WEBMASTER_READ_TOKEN", "METRIKA_READ_TOKEN"):
+                if key in keys:
                     os.environ[key] = value.strip()
+    if metrika_only:
+        token = os.environ.get("METRIKA_READ_TOKEN")
+        if not token:
+            raise SystemExit("metrika_not_configured")
+        try:
+            print(json.dumps(reconcile(token), indent=2))
+        except Exception:
+            raise SystemExit("metrika_read_failed") from None
+        return
     report = collect()
     if "--save" in sys.argv:
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)

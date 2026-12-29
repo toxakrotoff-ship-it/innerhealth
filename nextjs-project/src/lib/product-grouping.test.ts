@@ -48,6 +48,18 @@ describe('getProductListingTitlePresentation', () => {
 })
 
 describe('size variants', () => {
+  it('keeps the ranked search result as the default without changing ordinary category cards', () => {
+    const rows = [
+      createProduct({ id: 'large', parentUid: 'beef', title: 'Бульон, 210 г', price: 2600 }),
+      createProduct({ id: 'other', title: 'Бульон другой', price: 1800 }),
+      createProduct({ id: 'small', parentUid: 'beef', title: 'Бульон, 105 г', price: 1400 }),
+    ]
+    expect(groupProductsForListing(rows)[0]).toMatchObject({ defaultVariantId: 'small' })
+    expect(groupProductsForListing(rows, { preferFirstMatch: true })[0]).toMatchObject({
+      defaultVariantId: 'large', variants: [{ id: 'small' }, { id: 'large' }],
+    })
+  })
+
   it('parses trailing ", 105 г" as size label', () => {
     expect(getProductListingTitlePresentation('Бульон говяжий натуральный концентрированный сухой, 105 г', 105)).toEqual({
       displayTitle: 'Бульон говяжий натуральный концентрированный сухой',

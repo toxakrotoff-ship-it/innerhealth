@@ -26,7 +26,7 @@ import {
 } from '@/lib/mappers/user-address-to-shipping'
 import { applyPhoneMask, validatePhoneRu } from '@/lib/phone-mask'
 import { validateEmail } from '@/lib/validations/contact'
-import { preparePurchaseAttribution, purchaseHeaders } from '@/lib/analytics/purchase-client'
+import { watchPurchaseAttribution, purchaseHeaders } from '@/lib/analytics/purchase-client'
 import { currentVisit } from '@/lib/analytics/visit'
 import { logAnalyticsEvent } from '@/lib/analytics/analytics-client'
 import { logCartDebug } from '@/lib/cart-debug-log'
@@ -167,7 +167,7 @@ export function CartPageContent({
   const pageMountedTrackedRef = useRef(false)
   const metrikaClientId = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (brandId !== 'sprint-power') preparePurchaseAttribution(id => { metrikaClientId.current = id })
+    if (brandId !== 'sprint-power') return watchPurchaseAttribution(id => { metrikaClientId.current = id })
   }, [brandId])
   const checkoutContactSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const checkoutCartSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)

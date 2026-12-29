@@ -1,5 +1,7 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
+import { cache } from 'react';
+import { searchCatalog } from '@/lib/catalog-search';
 import { prisma } from '@/lib/prisma';
 import type { BrandId } from '@/lib/brand/brand';
 import { resolveDbBrand } from '@/lib/brand/brand-db';
@@ -165,23 +167,13 @@ function buildCatalogOrderBy(sort: CatalogQueryOptions['sort']): Prisma.ProductO
   return [{ createdAt: 'desc' }];
 }
 
-function buildCatalogWhere(options: CatalogQueryOptions): Prisma.ProductWhereInput {
-  const q = options.q?.trim();
+function buildCatalogWhere(options: Omit<CatalogQueryOptions, 'page' | 'pageSize'>): Prisma.ProductWhereInput {
   const andClauses: Prisma.ProductWhereInput[] = [];
 
   if (isSprintPowerBrand(options.brandId)) {
     andClauses.push({ brand: SPRINT_POWER_PRODUCT_BRAND });
   } else {
     andClauses.push({ OR: [{ brand: null }, { brand: { not: SPRINT_POWER_PRODUCT_BRAND } }] });
-  }
-
-  if (q) {
-    andClauses.push({
-      OR: [
-      { title: { contains: q, mode: 'insensitive' } },
-      { sku: { contains: q, mode: 'insensitive' } },
-      ],
-    });
   }
 
   if (options.brands && options.brands.length > 0) {
@@ -202,6 +194,32 @@ function buildCatalogWhere(options: CatalogQueryOptions): Prisma.ProductWhereInp
   }
 
   return { isDraft: false, AND: andClauses };
+}
+
+type SearchFilters = Omit<CatalogQueryOptions, 'page' | 'pageSize' | 'q' | 'brandId'>;
+
+// The two small storefronts fit in a single narrow projection. Share it between
+// metadata and results within one render, never across requests or brands.
+const loadSearchRows = cache(async (
+  brandId: BrandId, brands: string, minPrice?: number, maxPrice?: number,
+  promoOnly?: boolean, sort?: CatalogQueryOptions['sort']
+) => prisma.product.findMany({
+  where: buildCatalogWhere({
+    brandId, brands: brands ? brands.split(',') : [], minPrice, maxPrice, promoOnly,
+  }),
+  orderBy: buildCatalogOrderBy(sort),
+  select: {
+    id: true, title: true, sku: true, slug: true, seoTitle: true,
+    price: true, quantity: true, isPreorderEnabled: true,
+  },
+}));
+
+async function findCatalogMatches(query: string, brandId: BrandId | null | undefined, filters: SearchFilters) {
+  const rows = await loadSearchRows(
+    resolveDbBrand(brandId), filters.brands?.join(',') ?? '', filters.minPrice,
+    filters.maxPrice, filters.promoOnly, filters.sort
+  );
+  return searchCatalog(rows, query, !!filters.sort && filters.sort !== 'newest');
 }
 
 function buildPromotionProductsWhere(brandId?: BrandId | null): Prisma.ProductWhereInput {
@@ -225,6 +243,23 @@ export async function getCatalogProducts(
   const where = buildCatalogWhere(options);
   const orderBy = buildCatalogOrderBy(options.sort);
   const isSprintTheme = isSprintPowerBrand(options.brandId);
+
+  if (options.q?.trim()) {
+    const matches = await findCatalogMatches(options.q, options.brandId, options);
+    const ids = matches.slice(skip, skip + pageSize).map(match => match.id);
+    const rows = ids.length ? await prisma.product.findMany({
+      where: { ...where, id: { in: ids } },
+      select: isSprintTheme ? sprintCatalogProductSelect : productCardSelect,
+    }) : [];
+    const items: CatalogProductRow[] = isSprintTheme
+      ? attachPrimaryCategorySlug(rows as SprintCatalogProductDbRow[])
+      : (rows as CatalogProductDbRow[]);
+    return {
+      items: applyPersistedCatalogOrder(items, ids),
+      total: matches.length,
+      hasNextPage: skip + pageSize < matches.length,
+    };
+  }
 
   if (options.sort === 'newest') {
     const [allItems, total, persistedOrderIds] = await Promise.all([
@@ -270,15 +305,10 @@ export async function getCatalogProducts(
 
 /** Count products matching catalog filters (SEO robots / thin URLs without loading rows). */
 export async function countCatalogProducts(
-  options: Pick<CatalogQueryOptions, 'q' | 'brands' | 'minPrice' | 'maxPrice' | 'promoOnly' | 'brandId'>
+  options: Omit<CatalogQueryOptions, 'page' | 'pageSize'>
 ): Promise<number> {
-  const where = buildCatalogWhere({
-    page: 1,
-    pageSize: 1,
-    sort: 'newest',
-    ...options,
-  });
-  return prisma.product.count({ where });
+  if (options.q?.trim()) return (await findCatalogMatches(options.q, options.brandId, options)).length;
+  return prisma.product.count({ where: buildCatalogWhere(options) });
 }
 
 export async function getPublicPromotionProducts(brandId?: BrandId | null) {
@@ -318,50 +348,16 @@ export async function getCatalogBrandOptions(): Promise<string[]> {
   return rows.map((row) => row.brand).filter((brand): brand is string => Boolean(brand?.trim()));
 }
 
-export async function suggestProducts(query: string, limit = 8, brandId?: BrandId | null) {
+export async function suggestProducts(query: string, limit = 8, brandId?: BrandId | null, filters: SearchFilters = {}) {
   const q = query.trim();
   if (!q) return [];
 
   const take = Math.max(1, Math.min(limit, 10));
 
-  // Для "смежных" добавляем trigram match (`%`) и similarity-score.
-  // Точные подстроки (`ILIKE '%q%'`) остаются и получают более высокий вес в сортировке.
-  const brandFilterSql = isSprintPowerBrand(brandId)
-    ? Prisma.sql`AND "brand" = ${SPRINT_POWER_PRODUCT_BRAND}`
-    : Prisma.sql`AND ("brand" IS NULL OR "brand" <> ${SPRINT_POWER_PRODUCT_BRAND})`;
-
-  return prisma.$queryRaw<
-    Array<{ id: string; title: string; slug: string | null; sku: string | null; price: number }>
-  >(
-    Prisma.sql`
-      SELECT
-        "id",
-        "title",
-        "slug",
-        "sku",
-        "price"
-      FROM "Product"
-      WHERE "isDraft" = false
-        ${brandFilterSql}
-        AND (
-          "title" ILIKE '%' || ${q} || '%'
-          OR "sku" ILIKE '%' || ${q} || '%'
-          OR "title" % ${q}
-          OR "sku" % ${q}
-        )
-      ORDER BY
-        (
-          CASE WHEN "title" ILIKE '%' || ${q} || '%' THEN 100 ELSE 0 END
-          + CASE WHEN "sku" ILIKE '%' || ${q} || '%' THEN 50 ELSE 0 END
-          + GREATEST(
-              COALESCE(similarity("title", ${q}), 0),
-              COALESCE(similarity("sku", ${q}), 0)
-            )
-        ) DESC,
-        "createdAt" DESC
-      LIMIT ${take};
-    `
-  );
+  const matches = await findCatalogMatches(q, brandId, filters);
+  return matches.slice(0, take).map(({ id, title, slug, sku, price, quantity, isPreorderEnabled }) => ({
+    id, title, slug, sku, price, available: quantity == null || quantity > 0 || isPreorderEnabled === true,
+  }));
 }
 
 export async function getProductsForCompare(productIds: string[]) {

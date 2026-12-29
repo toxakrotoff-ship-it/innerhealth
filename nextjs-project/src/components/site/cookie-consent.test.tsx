@@ -2,10 +2,30 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CookieConsent } from './cookie-consent'
+import { purchaseHeaders, watchPurchaseAttribution } from '@/lib/analytics/purchase-client'
 
 afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
+  delete window.ym
+})
+
+it('obtains the ClientID when consent is given with checkout already open', () => {
+  let id: string | undefined
+  window.ym = vi.fn((_counter, _method, callback) => {
+    ;(callback as (value: string) => void)('9123456789123456789')
+  })
+  const stop = watchPurchaseAttribution(value => { id = value })
+  try {
+    render(<CookieConsent brandId="inner" />)
+    expect(window.ym).not.toHaveBeenCalled()
+    expect(purchaseHeaders(id)).toEqual({})
+    fireEvent.click(screen.getByText('Да, я согласен(-на)'))
+    expect(window.ym).toHaveBeenCalledExactlyOnceWith(92621260, 'getClientID', expect.any(Function))
+    expect(purchaseHeaders(id)).toEqual({ 'x-metrika-client': '9123456789123456789' })
+  } finally {
+    stop()
+  }
 })
 
 it('does not assume consent when storage is blocked, and can still dismiss the notice', () => {

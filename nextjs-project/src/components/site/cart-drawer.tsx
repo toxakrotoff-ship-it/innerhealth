@@ -36,25 +36,38 @@ export function CartDrawer() {
   }
 
   useEffect(() => {
-    if (isDrawerOpen) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [isDrawerOpen])
+    const panel = asideRef.current
+    if (!isDrawerOpen || !panel) return
+    const opener = document.activeElement
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    panel.querySelector('button')?.focus({ preventScroll: true })
 
-  useEffect(() => {
-    const el = asideRef.current
-    if (!el) return
-    if (isDrawerOpen) {
-      el.removeAttribute('inert')
-    } else {
-      el.setAttribute('inert', '')
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        closeDrawer()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const controls = panel.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      const active = document.activeElement
+      if (!panel.contains(active) || active === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        const next = event.shiftKey ? last : first
+        next?.focus()
+      }
     }
-  }, [isDrawerOpen])
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true)
+      document.body.style.overflow = previousOverflow
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
+    }
+  }, [isDrawerOpen, closeDrawer])
 
   /** Enrich slim items (rehydrated from localStorage) with product details. */
   useEffect(() => {
@@ -97,12 +110,12 @@ export function CartDrawer() {
 
   return (
     <>
-      {/* Backdrop: при закрытии скрыт от скринридеров */}
+      {/* И подложка, и панель выше cookies (50) и уведомления VPN (60). */}
       <div
         role="presentation"
         aria-hidden={!isDrawerOpen}
         className={cn(
-          'fixed inset-0 z-40 bg-black/30 transition-opacity duration-300 ease-out',
+          'fixed inset-0 z-[70] bg-black/30 transition-opacity duration-300 ease-out',
           isDrawerOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         )}
         onClick={closeDrawer}
@@ -110,12 +123,14 @@ export function CartDrawer() {
       {/* Panel: при закрытии aria-hidden и inert — не получает фокус с клавиатуры */}
       <aside
         ref={asideRef}
+        role="dialog"
+        inert={!isDrawerOpen}
         aria-modal={isDrawerOpen}
         aria-hidden={!isDrawerOpen}
         aria-label="Корзина"
         className={cn(
           // На мобильных (< 640px): полноэкранная панель
-          'fixed inset-y-0 right-0 z-50 h-svh max-h-svh w-full max-w-none bg-white shadow-xl flex flex-col overflow-x-hidden',
+          'fixed inset-y-0 right-0 z-[71] h-dvh max-h-dvh pt-[env(safe-area-inset-top)] w-full max-w-none bg-white shadow-xl flex flex-col overflow-x-hidden',
           // На десктопе 640px+: 35% ширины экрана (диапазон 30–40%)
           'sm:w-[35vw] sm:max-w-[40vw]',
           'transition-transform duration-300 ease-out',

@@ -62,6 +62,7 @@ export async function generateMetadata({
     minPrice: p.minPrice,
     maxPrice: p.maxPrice,
     promoOnly: p.promoOnly,
+    sort: p.sort,
     brandId,
   })
   const canonicalPath = getCatalogCanonicalPath({ parsed: p, matchingTotal, brandId })
@@ -143,7 +144,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
       : catalogBlockCategories
   const hasNextPage = catalogResult.hasNextPage
   const products = catalogResult.items
-  const listingItems = groupProductsForListing(products)
+  const listingItems = groupProductsForListing(products, { preferFirstMatch: Boolean(q) })
 
   const categoriesFontBlock = await getResolvedBlock('catalog', 'categories.fontVariant', brandId)
   const categoryTitleFont =
@@ -169,13 +170,14 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
       >
         <BreadcrumbJsonLd items={breadcrumbItems} currentPath={catalogCurrentPath} />
         <Suspense fallback={null}>
-          <CatalogZeroHitReporter query={q} hasProducts={products.length > 0} />
+          <CatalogZeroHitReporter key={q} query={q} hasProducts={catalogResult.total > 0} />
         </Suspense>
         <Breadcrumbs items={breadcrumbItems} isInverted={isSprintTheme} />
         <Heading1 className={`mb-6 mt-0 ${isSprintTheme ? 'text-slate-100' : ''}`}>
           {page > 1 ? `Каталог — страница ${page}` : 'Каталог'}
         </Heading1>
         <CatalogControls
+          key={q}
           initialQuery={q}
           brandOptions={brandOptions}
           selectedBrands={selectedBrands}
@@ -186,7 +188,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
           view={view}
           isSprintTheme={isSprintTheme}
         />
-        <ScalableSpacing size="lg">
+        {!q && <ScalableSpacing size="lg">
           <FluidGrid
             cols={2}
             colsTablet={3}
@@ -251,17 +253,20 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
               )
             })}
           </FluidGrid>
-        </ScalableSpacing>
+        </ScalableSpacing>}
 
         <ScalableSpacing size="lg">
           <Heading2 className={`mb-6 ${isSprintTheme ? 'text-slate-100' : ''}`}>
-            Все товары
+            {q ? 'Результаты поиска' : 'Все товары'}
           </Heading2>
         </ScalableSpacing>
         {products.length === 0 ? (
-          <p className={isSprintTheme ? 'text-slate-400' : 'text-gray-500'}>
-            Товары появятся после добавления в админке.
-          </p>
+          <div className={isSprintTheme ? 'text-slate-300' : 'text-gray-600'}>
+            <p>{q ? 'Ничего не нашли. Попробуйте другое название или измените фильтры.' : 'По выбранным условиям товаров нет.'}</p>
+            <Link href="/catalog" className="mt-3 inline-block font-medium underline underline-offset-4">
+              Показать все товары
+            </Link>
+          </div>
         ) : (
           <>
             {view === 'grid' ? (
@@ -301,7 +306,12 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
                       blurDataURL={'photos' in item.product ? getFirstPhotoBlurDataURL(item.product.photos) : undefined}
                     />
                   ) : (
-                    <GroupedProductCard key={item.parentUid} group={item} priority={index < 2} showSku={false} />
+                    <GroupedProductCard
+                      key={q ? `${item.parentUid}:${q}:${sort}:${item.defaultVariantId}` : item.parentUid}
+                      group={item}
+                      priority={index < 2}
+                      showSku={false}
+                    />
                   )
                 )}
               </FluidGrid>

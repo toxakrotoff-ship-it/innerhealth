@@ -143,10 +143,6 @@ export default async function RootLayout({
       ? METRIKA_COUNTER_ID_BY_BRAND[hostBrandId]
       : null
   const shouldRenderMetrika = metrikaCounterId !== null && !headerStore.has('x-packing-page') && !isWholesale
-  const metrikaInitOptions =
-    hostBrandId === 'sprint-power'
-      ? 'ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true'
-      : 'webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true'
   const metrikaBootstrapScript = `
 (function(m,e,t,r,i,k,a){
     m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
@@ -155,7 +151,20 @@ export default async function RootLayout({
     k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
 })(window, document,'script','https://mc.yandex.ru/metrika/tag.js', 'ym');
 
-ym(${metrikaCounterId}, 'init', {${metrikaInitOptions}});
+(function(){
+    function clean(href) {
+        if (!href) return '';
+        var url = new URL(href);
+        url.searchParams.delete('token');
+        url.searchParams.delete('receipt');
+        return url.href;
+    }
+    ym(${metrikaCounterId}, 'init', {
+        ${hostBrandId === 'sprint-power' ? 'ssr:true,' : ''}
+        webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: clean(document.referrer),
+        url: clean(location.href), accurateTrackBounce:true, trackLinks:true
+    });
+})();
 `.trim()
 
   const metrikaNoscript = `

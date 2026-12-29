@@ -3,8 +3,7 @@
 import { useState, useEffect } from 'react'
 import Button from '@/components/ui/button'
 import type { BrandId } from '@/lib/brand/brand'
-
-const COOKIE_CONSENT_KEY = 'cookie-consent-accepted'
+import { COOKIE_CONSENT_EVENT, COOKIE_CONSENT_KEY } from '@/lib/cookie-consent'
 
 export function CookieConsent({ brandId }: { brandId: BrandId }) {
   const [isVisible, setIsVisible] = useState(false)
@@ -19,7 +18,11 @@ export function CookieConsent({ brandId }: { brandId: BrandId }) {
   }, [])
 
   function handleAccept() {
-    try { localStorage.setItem(COOKIE_CONSENT_KEY, 'true') } catch { /* Dismiss only for this mount. */ }
+    try {
+      localStorage.setItem(COOKIE_CONSENT_KEY, 'true')
+      // The storage event only reaches other tabs.
+      window.dispatchEvent(new Event(COOKIE_CONSENT_EVENT))
+    } catch { /* Dismiss only for this mount. */ }
     setIsVisible(false)
   }
 
