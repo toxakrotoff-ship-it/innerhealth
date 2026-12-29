@@ -1,5 +1,6 @@
 import 'server-only'
 import type { Prisma } from '@prisma/client'
+import { fetch as mpFetch } from 'undici'
 import { prisma } from '@/lib/prisma'
 import { METRIKA_COUNTER_ID_BY_BRAND } from './metrika-config'
 
@@ -51,22 +52,31 @@ type Purchase = {
   order: { items: { productId: string; price: number; quantity: number }[] }
 }
 
-export function purchaseHit(purchase: Purchase, now: number) {
+export function purchaseBatch(purchase: Purchase, now: number) {
   const { clientId, capturedAt, total, order, orderId } = purchase
   if (!clientId || !/^\d{1,20}$/.test(clientId) || !capturedAt || !Number.isFinite(capturedAt.getTime())
     || now - capturedAt.getTime() >= 12 * HOUR || capturedAt.getTime() > now
     || total == null || !Number.isFinite(total) || total <= 0 || !order.items.length) return null
-  const params = new URLSearchParams({
+  const event = {
     dl: 'https://innerhealth.ru/cart', cid: clientId, et: String(Math.floor(capturedAt.getTime() / 1000)),
-    t: 'event', pa: 'purchase', ti: orderId, tr: total.toFixed(2), cu: 'RUB',
+    t: 'event',
+  }
+  // Mirror the browser goal and ecommerce transaction in one exclusive attempt.
+  // MP requires separate lines for ea and pa. Only the transaction carries revenue.
+  const goal = new URLSearchParams({
+    ...event, ea: 'purchase', params: JSON.stringify({ orderId }),
+  })
+  const ecommerce = new URLSearchParams({
+    ...event, pa: 'purchase', ti: orderId, tr: total.toFixed(2), cu: 'RUB',
   })
   order.items.forEach((item, index) => {
     const key = 'pr' + (index + 1)
-    params.set(key + 'id', item.productId)
-    params.set(key + 'pr', item.price.toFixed(2))
-    params.set(key + 'qt', String(item.quantity))
+    ecommerce.set(key + 'id', item.productId)
+    ecommerce.set(key + 'pr', item.price.toFixed(2))
+    ecommerce.set(key + 'qt', String(item.quantity))
   })
-  return params.toString()
+  // A trailing newline would add an empty hit and invalidate the entire batch.
+  return [goal, ecommerce].join('\n')
 }
 
 export async function dispatchPurchases() {
@@ -93,21 +103,27 @@ export async function dispatchPurchases() {
     },
   })
   for (const row of rows) {
-    const hit = purchaseHit(row, Date.now())
+    const batch = purchaseBatch(row, Date.now())
     const claimed = await prisma.storePurchase.updateMany({
       where: { orderId: row.orderId, state: 'queued', claimedAt: null },
-      data: { state: hit ? 'sending' : 'expired', claimedAt: new Date() },
+      data: { state: batch ? 'sending' : 'expired', claimedAt: new Date() },
     })
-    if (!hit || !claimed.count) continue
+    if (!batch || !claimed.count) continue
     // Never replay ambiguous timeouts. A successful HTTP response still requires reconciliation.
     let state = 'uncertain'
     try {
       const common = new URLSearchParams({ tid: String(METRIKA_COUNTER_ID_BY_BRAND.inner), ms: token })
-      const response = await fetch('https://mc.yandex.ru/collect/?' + common, {
-        method: 'POST', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: hit,
+      // MP requires ms in the query. Keep the URL out of the Next.js fetch tracer.
+      const response = await mpFetch('https://mc.yandex.ru/collect/?' + common, {
+        method: 'POST', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: batch,
         signal: AbortSignal.timeout(3500), redirect: 'error', cache: 'no-store',
       })
-      state = response.status === 200 ? 'accepted' : response.status < 500 ? 'rejected' : 'uncertain'
+      if (response.status === 200) {
+        if ((await response.text()).trim() === '<!-- OK -->') state = 'accepted'
+      } else {
+        if (response.status === 400) state = 'rejected'
+        await response.body?.cancel()
+      }
     } catch { /* No token, full URL or third-party error body in the log. */ }
     await prisma.storePurchase.updateMany({
       where: { orderId: row.orderId, state: 'sending' }, data: { state, clientId: null },

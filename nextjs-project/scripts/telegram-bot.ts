@@ -8,6 +8,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { telegramApiFetch } from '@/lib/telegram-api-fetch';
+import { readTelegramUpdates, TelegramPollError, type TelegramUpdate } from '@/bot/runtime/telegram-polling';
 import { normalizeBrandId, type BrandId } from '@/lib/brand/brand';
 import {
   getTelegramBotUserCapabilities,
@@ -31,7 +32,8 @@ let telegramBotToken = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? '';
 const TELEGRAM_API = 'https://api.telegram.org';
 
 const FETCH_TIMEOUT_MS = 15_000;
-const TELEGRAM_LONG_POLL_TIMEOUT_MS = 35_000;
+// Leave time for a proxy handshake and a direct TLS connection before the 30s poll.
+const TELEGRAM_LONG_POLL_TIMEOUT_MS = 45_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_PER_USER = 20;
 const MAX_MESSAGE_LENGTH = 500;
@@ -371,24 +373,10 @@ async function answerCallbackQuery(callbackQueryId: string, text?: string): Prom
   }
 }
 
-type CallbackQuery = {
-  id: string;
-  from?: { id: number };
-  data?: string;
-  message?: { chat?: { id: number }; message_id?: number; text?: string };
-};
-type TelegramUpdate = {
-  update_id: number;
-  message?: { from?: { id: number }; text?: string; chat?: { id: number } };
-  callback_query?: CallbackQuery;
-};
-
-async function getUpdates(offset: number): Promise<{ result?: TelegramUpdate[] }> {
+async function getUpdates(offset: number): Promise<TelegramUpdate[]> {
   const url = `${TELEGRAM_API}/bot${telegramBotToken}/getUpdates?offset=${offset}&timeout=30&limit=50`;
   const res = await fetchWithTimeout(url, {}, TELEGRAM_LONG_POLL_TIMEOUT_MS);
-  const data = (await res.json()) as { result?: TelegramUpdate[] };
-  const result = Array.isArray(data.result) ? data.result.slice(0, 50) : [];
-  return { result };
+  return readTelegramUpdates(res);
 }
 
 async function run(): Promise<void> {
@@ -397,18 +385,22 @@ async function run(): Promise<void> {
     throw new Error(`Telegram bot token is not configured for brand "${TELEGRAM_BOT_BRAND_ID}".`);
   }
   let offset = 0;
-  console.log('Telegram bot: long polling started.', {
-    siteUrl: TELEGRAM_SITE_URL,
-    brandId: TELEGRAM_BOT_BRAND_ID,
-  });
+  let connected = false;
 
   while (true) {
     let updates: TelegramUpdate[] = [];
     try {
-      const data = await getUpdates(offset);
-      updates = data.result || [];
+      updates = await getUpdates(offset);
+      if (!connected) {
+        connected = true;
+        console.info('[bot] getUpdates connected', { brandId: TELEGRAM_BOT_BRAND_ID });
+      }
     } catch (e) {
-      console.error('Bot getUpdates error:', e);
+      connected = false;
+      console.error('[bot] getUpdates failed', {
+        brandId: TELEGRAM_BOT_BRAND_ID,
+        status: e instanceof TelegramPollError ? e.status : 0,
+      });
       await new Promise((r) => setTimeout(r, 5000));
       continue;
     }
@@ -512,7 +504,7 @@ async function run(): Promise<void> {
               await answerCallbackQuery(cq.id, 'Неизвестная кнопка.');
             }
           } catch (callbackErr) {
-            console.error('[bot] callback_query error:', callbackErr);
+            console.error('[bot] callback_query error:', callbackErr instanceof Error ? callbackErr.name : 'UnknownError');
             await answerCallbackQuery(cq.id, 'Ошибка. Попробуйте позже.').catch(() => {});
           }
           continue;
@@ -679,7 +671,7 @@ async function run(): Promise<void> {
           await sendMessage(chatId, buildUnknownCommandTextForTelegram(capabilities)).catch(() => {});
         }
       } catch (e) {
-        console.error('Bot update error:', e);
+        console.error('Bot update error:', e instanceof Error ? e.name : 'UnknownError');
       }
     }
   }

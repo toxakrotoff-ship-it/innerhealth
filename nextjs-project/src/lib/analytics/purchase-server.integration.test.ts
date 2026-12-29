@@ -4,6 +4,8 @@ import { markOrderPaidWithOnecEvent } from '@/services/onec-exchange.service'
 import { claimBrowserPurchase, dispatchPurchases } from './purchase-server'
 
 vi.mock('server-only', () => ({}))
+const send = vi.hoisted(() => vi.fn())
+vi.mock('undici', () => ({ fetch: send }))
 
 const clientId = '1234567891112223334'
 describe.runIf(process.env.ONEC_TEST_DATABASE_URL?.startsWith('postgresql://localhost/innerhealth_onec_test?host=/private/tmp/')
@@ -21,7 +23,7 @@ describe.runIf(process.env.ONEC_TEST_DATABASE_URL?.startsWith('postgresql://loca
   }
   const read = (orderId: string) => prisma.storePurchase.findUniqueOrThrow({ where: { orderId } })
   afterEach(async () => {
-    vi.unstubAllGlobals()
+    send.mockReset()
     vi.unstubAllEnvs()
     const id = { startsWith: 'purchase-test-' }
     await prisma.onecOutboxEvent.deleteMany({ where: { sourceId: id } })
@@ -32,8 +34,6 @@ describe.runIf(process.env.ONEC_TEST_DATABASE_URL?.startsWith('postgresql://loca
 
   it('records one payment for concurrent callbacks and grants the browser claim only once', async () => {
     vi.stubEnv('METRIKA_MP_ENABLED', '0')
-    const mocked = vi.fn()
-    vi.stubGlobal('fetch', mocked)
     const id = await fixture()
     expect(await claimBrowserPurchase(id)).toBe(false)
     const capturedAt = new Date(Date.now() - 2500)
@@ -47,7 +47,7 @@ describe.runIf(process.env.ONEC_TEST_DATABASE_URL?.startsWith('postgresql://loca
     await markOrderPaidWithOnecEvent(id)
     expect(await claimBrowserPurchase(id)).toBe(false)
     expect(await dispatchPurchases()).toEqual({ enabled: false, checked: 0 })
-    expect(mocked).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('records the sale without a ClientID and excludes other brands', async () => {
@@ -61,26 +61,28 @@ describe.runIf(process.env.ONEC_TEST_DATABASE_URL?.startsWith('postgresql://loca
     expect(await claimBrowserPurchase(id)).toBe(true)
   })
 
-  it.each(['accepted', 'uncertain'])('gives a verified event one exclusive delivery attempt, %s', async state => {
+  it.each(['accepted', 'rejected', 'uncertain'])('gives both hits one exclusive delivery attempt, %s', async state => {
     vi.stubEnv('METRIKA_MP_ENABLED', '1')
     vi.stubEnv('METRIKA_MP_TOKEN', 'unit-test-only')
-    const mocked = vi.fn().mockImplementation(async () => {
+    send.mockImplementation(async () => {
       if (state === 'uncertain') throw new Error('timeout')
-      return new Response(null, { status: 200 })
+      if (state === 'rejected') return new Response('<!-- invalid -->', { status: 400 })
+      return new Response('<!-- OK -->', { status: 200 })
     })
-    vi.stubGlobal('fetch', mocked)
     const id = await fixture()
     const captured = new Date(Date.now() - 3000)
     await markOrderPaidWithOnecEvent(id, undefined, captured)
     expect(await claimBrowserPurchase(id)).toBe(false)
     await Promise.all([dispatchPurchases(), dispatchPurchases()])
     await dispatchPurchases()
-    expect(mocked).toHaveBeenCalledTimes(1)
-    const params = new URLSearchParams(mocked.mock.calls[0][1].body)
-    expect(Object.fromEntries(params)).toEqual({
-      dl: 'https://innerhealth.ru/cart', t: 'event', cid: clientId, pa: 'purchase', ti: id, tr: '250.00', cu: 'RUB',
-      et: String(Math.floor(captured.getTime() / 1000)), pr1id: id + '-sku', pr1pr: '125.00', pr1qt: '2',
-    })
+    expect(await claimBrowserPurchase(id)).toBe(false)
+    expect(send).toHaveBeenCalledTimes(1)
+    const hits = send.mock.calls[0][1].body.split('\n')
+    const event = { dl: 'https://innerhealth.ru/cart', t: 'event', cid: clientId, et: String(Math.floor(captured.getTime() / 1000)) }
+    expect(hits.map((line: string) => Object.fromEntries(new URLSearchParams(line)))).toEqual([
+      { ...event, ea: 'purchase', params: JSON.stringify({ orderId: id }) },
+      { ...event, pa: 'purchase', ti: id, tr: '250.00', cu: 'RUB', pr1id: id + '-sku', pr1pr: '125.00', pr1qt: '2' },
+    ])
     expect(await read(id)).toMatchObject({ state, clientId: null })
   })
 })

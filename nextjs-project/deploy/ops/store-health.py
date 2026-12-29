@@ -2,6 +2,7 @@
 """Read-only storefront probes, search visits and payment reconciliation. No real checkout."""
 import datetime as dt
 import json
+import math
 import os
 import pathlib
 import re
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
@@ -30,6 +32,7 @@ def fetch(url, token=None):
     headers = {"User-Agent": AGENT}
     if token:
         headers["Authorization"] = "OAuth " + token
+        headers["Accept"] = "application/json"
     with build_opener(NoRedirect).open(Request(url, headers=headers), timeout=9) as response:
         if response.status != 200:
             raise ValueError("bad status")
@@ -158,23 +161,47 @@ def webmaster(token):
     base = "https://api.webmaster.yandex.net/v4/user"
     uid = int(oauth(base, token)["user_id"])
     indicators = ("TOTAL_SHOWS", "TOTAL_CLICKS", "AVG_SHOW_POSITION")
+    # Without date_from/date_to Webmaster returns its latest week.
     query = urlencode({"query_indicator": indicators}, doseq=True)
     url = f"{base}/{uid}/hosts/https:innerhealth.ru:443/search-queries/all/history?{query}"
     data = oauth(url, token)["indicators"]
-    return {k: {d["date"][:10]: d["value"] for d in data.get(k, [])} for k in indicators}
+    history = {key: {} for key in indicators}
+    for key in indicators:
+        for point in data.get(key, []):
+            value = point.get("value")
+            if value is None:  # Undefined indicators are not measured zeros.
+                continue
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError("invalid indicator")
+            day = dt.date.fromisoformat(point["date"][:10])
+            history[key][day.isoformat()] = value
+    return history
 
 def reconcile(token):
     # Only closed days. Query IDs locally, never send the internal order list to the reporting API.
-    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date()
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=3)))
+    today = now.date()
     start = today - dt.timedelta(days=8)
     end = today - dt.timedelta(days=2)
+    # The API window also covers earlier visit starts and late purchase events.
+    # Only the seven closed Moscow payment dates below contribute to the totals.
     query = urlencode(dict(ids="92621260", date1=str(start - dt.timedelta(days=1)), date2=str(today),
                            dimensions="ym:s:purchaseID", metrics="ym:s:ecommercePurchases",
-                           accuracy="full", limit=10000))
+                           accuracy="full", timezone="+03:00", limit=10000))
     r = oauth("https://api-metrika.yandex.net/stat/v1/data?" + query, token)
-    if r.get("sampled") or r.get("total_rows", 0) > len(r["data"]):
+    rows = r["data"]
+    fresh_through = now - dt.timedelta(seconds=r.get("data_lag", 0))
+    if (not isinstance(rows, list) or r.get("sampled") or r.get("total_rows_rounded")
+            or r.get("total_rows") != len(rows) or fresh_through.date() <= end):
         raise ValueError("incomplete report")
-    purchases = {row["dimensions"][0]["name"]: row["metrics"][0] for row in r["data"]}
+    purchases = {}
+    for row in rows:
+        key = row["dimensions"][0]["name"]
+        count = row["metrics"][0]
+        if (not isinstance(key, str) or not key or key in purchases or type(count) not in (int, float)
+                or not math.isfinite(count) or count < 0 or count != int(count)):
+            raise ValueError("invalid purchase group")
+        purchases[key] = count
     paid = db(f"""
        SELECT coalesce(json_agg(o.id),'[]') FROM "StorePurchase" p JOIN "Order" o ON o.id=p."orderId"
        WHERE o.brand='inner' AND o."deletedAt" IS NULL AND o.status IN ('paid','completed')
@@ -213,8 +240,12 @@ def collect():
             if name == "metrika" and (data["missing"] or data["repeated"]):
                 issues.append("metrika_difference")
             if name == "webmaster" and not any(data["TOTAL_SHOWS"].values()):
-                issues.append("no_search_impressions")
-        except Exception:
+                issues.append("no_search_impressions" if data["TOTAL_SHOWS"] else "webmaster_no_data")
+        except Exception as error:
+            # An HTTP exception can include a private URL, user ID or response body.
+            if isinstance(error, HTTPError):
+                report[name + "_http_status"] = error.code
+                error.close()
             issues.append(name + "_read_failed")
     return report
 

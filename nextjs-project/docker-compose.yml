@@ -26,7 +26,11 @@ services:
         NEXT_PUBLIC_YANDEX_MAPS_API_KEY: ${NEXT_PUBLIC_YANDEX_MAPS_API_KEY:-}
         NEXT_PUBLIC_CDN_URL: ${NEXT_PUBLIC_CDN_URL:-}
     restart: unless-stopped
-    env_file: .env
+    # Only the site processes Measurement Protocol purchases. Keep this key out of bot environments.
+    env_file:
+      - .env
+      - path: ./.env.metrika
+        required: false
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-innerhealth}:${POSTGRES_PASSWORD:-innerhealth_secret}@db:5432/${POSTGRES_DB:-innerhealth}
       NEXTAUTH_URL: ${NEXTAUTH_URL:-https://innerhaealth.inetrnet.pp.ru}

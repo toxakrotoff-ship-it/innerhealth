@@ -1,14 +1,33 @@
 """Offline checks for the read-only storefront monitor."""
+import datetime as dt
 import importlib.util
 import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 
 
 spec = importlib.util.spec_from_file_location("store_health", Path(__file__).with_name("store-health.py"))
 health = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(health)
+
+
+class ReportingTransportTest(unittest.TestCase):
+    @patch.object(health, "build_opener")
+    def test_read_only_oauth_uses_headers_and_does_not_follow_redirects(self, opener):
+        response = opener.return_value.open.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = b'{"user_id": 7}'
+        url = "https://api.webmaster.yandex.net/v4/user"
+        self.assertEqual(health.oauth(url, "mock-token"), {"user_id": 7})
+        self.assertIsNone(opener.call_args.args[0].redirect_request(None, None, 302, "", {}, ""))
+        request = opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_method(), "GET")
+        self.assertEqual(request.full_url, url)
+        self.assertEqual(request.get_header("Authorization"), "OAuth mock-token")
+        self.assertEqual(request.get_header("Accept"), "application/json")
 
 
 class StoreHealthTest(unittest.TestCase):
@@ -93,14 +112,87 @@ class StoreHealthTest(unittest.TestCase):
 
     def test_partial_or_sampled_report_cannot_count_as_missing_purchases(self):
         health.os.environ["METRIKA_READ_TOKEN"] = "mock-token"
-        for report in ({"sampled": True, "data": []}, {"total_rows": 2, "data": []}):
+        for report in ({"sampled": True, "total_rows": 0}, {"total_rows": 2}, {},
+                       {"total_rows": 0, "total_rows_rounded": True},
+                       {"total_rows": 0, "data_lag": 3 * 86400},
+                       {"total_rows": 1, "data": [{"dimensions": [{"name": None}], "metrics": [1]}]},
+                       {"total_rows": 1, "data": [{"dimensions": [{"name": "order"}], "metrics": [None]}]}):
             with self.subTest(report=report):
                 self.db.reset_mock()
-                self.oauth.return_value = report
+                self.oauth.return_value = {"data": [], **report}
+                self.db.side_effect = [self.stats, ["order"]]
                 result = health.collect()
                 self.assertEqual(result["issues"], ["metrika_read_failed"])
                 self.assertNotIn("metrika", result)
                 self.db.assert_called_once_with(health.SQL)
+
+    def test_metrika_matches_seven_closed_moscow_days_and_allows_late_events(self):
+        # Moscow has already crossed into January while UTC still shows December.
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz):
+                return cls(2026, 12, 31, 21, 1, tzinfo=dt.timezone.utc).astimezone(tz)
+
+        self.db.return_value = ["order"]
+        self.oauth.return_value = {"data": [], "total_rows": 0, "sampled": False, "data_lag": 120}
+        with patch.object(health.dt, "datetime", Clock):
+            result = health.reconcile("mock-token")
+        self.assertEqual(result, dict(start="2026-12-24", end="2026-12-30",
+                                      confirmed=1, missing=1, repeated=0))
+        self.assertIn("BETWEEN DATE '2026-12-24' AND DATE '2026-12-30'", self.db.call_args.args[0])
+        url = urlsplit(self.oauth.call_args.args[0])
+        self.assertEqual((url.netloc, url.path), ("api-metrika.yandex.net", "/stat/v1/data"))
+        self.assertEqual(parse_qs(url.query), {
+            "date1": ["2026-12-23"], "date2": ["2027-01-01"], "timezone": ["+03:00"],
+            "dimensions": ["ym:s:purchaseID"], "metrics": ["ym:s:ecommercePurchases"],
+            "accuracy": ["full"], "ids": ["92621260"], "limit": ["10000"],
+        })
+
+    def test_webmaster_weekly_history_uses_repeated_indicators_and_exposes_only_numeric_points(self):
+        health.os.environ["WEBMASTER_READ_TOKEN"] = "mock-token"
+        day = "2026-12-21T00:00:00.000+03:00"
+        self.oauth.side_effect = [
+            {"user_id": 42},
+            {"indicators": {
+                "TOTAL_SHOWS": [{"date": day, "value": 8.0}],
+                "TOTAL_CLICKS": [{"date": day, "value": 1.0}],
+                "AVG_SHOW_POSITION": [{"date": day, "value": 5.25}],
+            }},
+        ]
+        report = health.collect()
+        self.assertEqual(report["issues"], [])
+        self.assertEqual(report["webmaster"]["AVG_SHOW_POSITION"], {"2026-12-21": 5.25})
+        first, second = self.oauth.call_args_list
+        self.assertEqual(first.args[0], "https://api.webmaster.yandex.net/v4/user")
+        url = urlsplit(second.args[0])
+        self.assertEqual(url.path, "/v4/user/42/hosts/https:innerhealth.ru:443/search-queries/all/history")
+        self.assertEqual(parse_qs(url.query), {"query_indicator": ["TOTAL_SHOWS", "TOTAL_CLICKS", "AVG_SHOW_POSITION"]})
+
+    def test_undefined_webmaster_shows_are_not_reported_as_zero(self):
+        health.os.environ["WEBMASTER_READ_TOKEN"] = "mock-token"
+        for data in ({}, {"TOTAL_SHOWS": []}, {"TOTAL_SHOWS": [{"date": "2026-12-21", "value": None}]}):
+            with self.subTest(data=data):
+                self.oauth.side_effect = [{"user_id": 42}, {"indicators": data}]
+                self.assertEqual(health.collect()["issues"], ["webmaster_no_data"])
+
+    def test_non_numeric_webmaster_data_cannot_reach_snapshots(self):
+        health.os.environ["WEBMASTER_READ_TOKEN"] = "mock-token"
+        self.oauth.side_effect = [
+            {"user_id": 42},
+            {"indicators": {"TOTAL_SHOWS": [{"date": "2026-12-21", "value": "private-data"}]}},
+        ]
+        report = health.collect()
+        self.assertEqual(report["issues"], ["webmaster_read_failed"])
+        self.assertNotIn("private-data", json.dumps(report))
+
+    def test_http_failures_report_status_without_request_or_personal_details(self):
+        health.os.environ.update(WEBMASTER_READ_TOKEN="mock-token", METRIKA_READ_TOKEN="mock-token")
+        self.oauth.side_effect = [HTTPError("private-url", status, "private-message", {}, None)
+                                  for status in (403, 429)]
+        report = health.collect()
+        self.assertEqual(report["issues"], ["webmaster_read_failed", "metrika_read_failed"])
+        self.assertEqual((report["webmaster_http_status"], report["metrika_http_status"]), (403, 429))
+        self.assertNotIn("private-", json.dumps(report))
 
     def test_search_impressions_and_failures_omit_private_details(self):
         health.os.environ["WEBMASTER_READ_TOKEN"] = "mock-token"
