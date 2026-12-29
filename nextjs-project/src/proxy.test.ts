@@ -31,9 +31,36 @@ describe('applyRedirectIfMatched', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     process.env.NODE_ENV = originalNodeEnv
     vi.unstubAllGlobals()
     vi.resetModules()
+  })
+
+  it.each(['/oferta', '/otzyvy'])('ignores a self redirect on %s', async path => {
+    const { applyRedirectIfMatched } = await import('./proxy')
+    fetchMock.mockResolvedValueOnce(Response.json({ destination: path, statusCode: 301 }))
+    expect(await applyRedirectIfMatched(new Request('https://innerhealth.ru' + path))).toBeNull()
+  })
+
+  it('normalizes forwarded host, default TLS port and slash before checking for a loop', async () => {
+    const { applyRedirectIfMatched } = await import('./proxy')
+    fetchMock.mockResolvedValueOnce(Response.json({ destination: '/oferta/', statusCode: 301 }))
+    const request = new Request('https://app:3000/oferta', {
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'InnerHealth.ru:443' },
+    })
+    expect(await applyRedirectIfMatched(request)).toBeNull()
+  })
+
+  it.each([
+    ['/api/orders/return?ticket=test', 'no-referrer'],
+    ['/api/orders/abc/metrika-purchase', 'no-referrer'],
+    ['/api/orders', 'strict-origin-when-cross-origin'],
+  ])('sets the referrer policy for %s in the proxy', async (path, policy) => {
+    const { default: proxy } = await import('./proxy')
+    const response = await proxy(new Request('https://innerhealth.ru' + path) as never)
+    expect(response?.headers.get('Referrer-Policy')).toBe(policy)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('preserves exact 302 redirects from redirect-check for SEO redirects', async () => {
@@ -87,12 +114,15 @@ describe('applyRedirectIfMatched', () => {
     ['sprintpower.ru', 'sprint-power'],
   ])('scopes the internal legacy lookup to %s behind the reverse proxy', async (host, brand) => {
     const { applyRedirectIfMatched } = await import('./proxy')
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }))
-    await applyRedirectIfMatched(new Request('http://app:3000/o_nas', {
-      headers: { 'x-forwarded-host': host, 'x-brand': 'inner' },
+    fetchMock.mockResolvedValueOnce(Response.json({ destination: '/o-nas', statusCode: 301 }))
+    vi.stubEnv('PORT', '3100')
+    const result = await applyRedirectIfMatched(new Request('https://app:3100/o_nas', {
+      headers: { 'x-forwarded-host': host, 'x-forwarded-proto': 'https', 'x-brand': 'inner' },
     }))
-    expect(fetchMock).toHaveBeenCalledWith('http://app:3000/api/redirect-check?path=%2Fo_nas', {
-      cache: 'no-store', headers: { 'x-brand': brand },
+    expect(result?.status).toBe(301)
+    expect(result?.headers.get('Location')).toBe('https://' + host + '/o-nas')
+    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:3100/api/redirect-check?path=%2Fo_nas', {
+      cache: 'no-store', headers: { 'x-brand': brand }, redirect: 'error', signal: expect.anything(),
     })
   })
 })

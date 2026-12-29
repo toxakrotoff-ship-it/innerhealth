@@ -81,7 +81,10 @@ function addSecurityHeaders(request: Request, response: NextResponse): NextRespo
   // so we rely on `Content-Security-Policy: frame-ancestors ...` allowlist below.
   response.headers.delete('X-Frame-Options')
   response.headers.set('X-Content-Type-Options', 'nosniff')
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  // Next.js merges proxy headers after the route response, including on 303 redirects.
+  const path = new URL(request.url).pathname
+  const paymentRoute = path === '/api/orders/return' || /^\/api\/orders\/[^/]+\/metrika-purchase$/.test(path)
+  response.headers.set('Referrer-Policy', paymentRoute ? 'no-referrer' : 'strict-origin-when-cross-origin')
   response.headers.set('X-XSS-Protection', '1; mode=block')
   if (process.env.NODE_ENV === 'production') {
     response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload')
@@ -128,12 +131,19 @@ export async function applyRedirectIfMatched(request: Request): Promise<NextResp
   const pathname = new URL(request.url).pathname
   if (pathname.startsWith('/api') || pathname.startsWith('/_next') || pathname.startsWith('/login')) return null
   if (pathname.startsWith(`/${adminSecretPath}`)) return null
-  const base = new URL(request.url).origin
+  // The public HTTPS scheme is forwarded by nginx. The standalone server itself
+  // listens only on HTTP, so never reuse the forwarded origin for a local lookup.
+  const port = process.env.PORT || '3000'
+  if (!/^\d{1,5}$/.test(port)) return null
+  const base = `http://127.0.0.1:${port}`
   const brandId = resolveRedirectBrand(request)
   const checkUrl = `${base}/api/redirect-check?path=${encodeURIComponent(pathname)}`
   try {
     // The internal lookup may see only the container host, not the public storefront.
-    const res = await fetch(checkUrl, { cache: 'no-store', headers: { 'x-brand': brandId } })
+    const res = await fetch(checkUrl, {
+      cache: 'no-store', headers: { 'x-brand': brandId },
+      redirect: 'error', signal: AbortSignal.timeout(1500),
+    })
     if (res.status !== 200) return null
     const body = await res.json()
     const destination = body?.destination
@@ -141,6 +151,10 @@ export async function applyRedirectIfMatched(request: Request): Promise<NextResp
     if (!destination || typeof destination !== 'string') return null
     const code = REDIRECT_STATUS_CODES.has(statusCode) ? statusCode : 301
     const target = createRedirectLocation(destination, request, brandId)
+    // Ignore stale rules pointing to their own page, including a trailing slash.
+    const resolved = new URL(target)
+    if (resolved.origin === new URL(getRequestPublicOrigin(request) || getCanonicalOrigin(brandId)).origin &&
+      resolved.pathname.replace(/\/+$/, '') === pathname.replace(/\/+$/, '')) return null
     return new NextResponse(null, {
       status: code,
       headers: { Location: target },
