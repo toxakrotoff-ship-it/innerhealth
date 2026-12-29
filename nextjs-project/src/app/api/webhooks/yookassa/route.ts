@@ -119,7 +119,7 @@ export async function POST(request: Request) {
     }
 
     const orderBrandId = await orderService.findOrderBrandIdForNotify(orderId)
-    let payment: { status: string } | null = null
+    let payment: { status: string; capturedAt?: Date } | null = null
     try {
       const credentials = await settingsService.getYookassaCredentials({ brandId: orderBrandId })
       payment = await getYookassaPayment(body.object.id, credentials ?? null)
@@ -160,7 +160,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, paymentStatus: payment.status })
     }
 
-    await transitionOrderToPaid(orderId, 'webhook')
+    await transitionOrderToPaid(orderId, 'webhook', payment.capturedAt)
     await trackCheckoutForOrderBestEffort(orderId, async (sessionId) => {
       await trackPaymentCallback(sessionId, 'webhook', { status: payment!.status })
       await transitionCheckoutToPaymentSucceeded(sessionId, 'webhook')

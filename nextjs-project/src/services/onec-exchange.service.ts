@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { normalizeBrandId, type BrandId } from '@/lib/brand/brand'
 import { productBelongsToBrandScope } from '@/lib/brand/brand-scope'
+import { recordConfirmedPurchase } from '@/lib/analytics/purchase-server'
 import { onecDatabaseNow } from '@/lib/onec-db-clock'
 
 export class OnecExchangeError extends Error {
@@ -61,7 +62,7 @@ function paidOrderPayload(order: Prisma.OrderGetPayload<{ select: typeof paidOrd
 }
 
 /** Payment state and its durable event commit together; only one concurrent caller wins. */
-export async function markOrderPaidWithOnecEvent(orderId: string, transactionClient?: Prisma.TransactionClient) {
+export async function markOrderPaidWithOnecEvent(orderId: string, transactionClient?: Prisma.TransactionClient, capturedAt?: Date) {
   const applyPayment = async (tx: Prisma.TransactionClient): Promise<{
     changed: boolean; previousStatus: string; status: string;
     reviewDetails?: { total: number; paymentId: string | null };
@@ -137,6 +138,9 @@ export async function markOrderPaidWithOnecEvent(orderId: string, transactionCli
       // A repeated event must never replace its original snapshot.
       update: {},
     })
+    if (brand === 'inner' && order.yookassaPaymentId && !order.ycpCheckout) {
+      await recordConfirmedPurchase(tx, order.id, order.total, capturedAt)
+    }
     return { changed: true, previousStatus: previous.status, status: 'paid' }
   }
   // YCP placement must commit its reservation, payment and 1C event in one transaction.

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 
 export interface CartLine {
   productId: string
@@ -33,10 +33,18 @@ export interface GiftLineInput {
   readonly giftPromotionId: string
 }
 
+interface SavedCart {
+  ownerKey: string
+  items: Pick<CartLine, 'productId' | 'quantity'>[]
+  awaitingSession?: true
+}
+
 interface CartState {
   items: CartLine[]
   isDrawerOpen: boolean
-  ownerKey: string | null
+  ownerKey: string
+  ownerConfirmed: boolean
+  pendingAccountCart: SavedCart | null
   addItem: (line: CartLine) => void
   removeItem: (productId: string) => void
   updateQuantity: (productId: string, quantity: number) => void
@@ -54,12 +62,64 @@ function toOwnerKey(ownerId: string | null): string {
   return 'guest'
 }
 
+// Zustand writes on every set, including drawer, gift and detail updates. Don't let
+// those overwrite a newer cart in another tab. Compare to this tab's last snapshot.
+const emptyCart = JSON.stringify({ state: { ownerKey: 'guest', items: [] }, version: 0 })
+let lastCart = emptyCart
+const cartStorage = createJSONStorage<SavedCart>(() => ({
+  getItem(name) {
+    try {
+      const saved = window.localStorage.getItem(name)
+      lastCart = saved ?? emptyCart
+      return saved
+    } catch { return null }
+  },
+  setItem(name, value) {
+    if (value === lastCart) return
+    lastCart = value
+    try { window.localStorage.setItem(name, value) } catch { /* memory only */ }
+  },
+  removeItem(name) {
+    lastCart = emptyCart
+    try { window.localStorage.removeItem(name) } catch { /* memory only */ }
+  },
+}))
+
+function mergeCart(saved: SavedCart, additions: CartLine[]): CartLine[] {
+  const items = new Map<string, CartLine>(saved.items.map(item => [item.productId, item]))
+  for (const line of additions) {
+    if (line.isGift) continue
+    const quantity = (items.get(line.productId)?.quantity ?? 0) + line.quantity
+    items.set(line.productId, { ...line, quantity })
+  }
+  return [...items.values()]
+}
+
+function restoreCart(snapshot: unknown, current: CartState): CartState {
+  const saved = snapshot as Partial<SavedCart> | null
+  // Only persisted lines without an owner are ambiguous, never newly added lines.
+  if (!saved?.ownerKey || typeof saved.ownerKey !== 'string' || !Array.isArray(saved.items)) return current
+  const items = saved.items
+    .filter(line => typeof line?.productId === 'string' && Number.isSafeInteger(line.quantity) && line.quantity > 0)
+    .map(({ productId, quantity }) => ({ productId, quantity }))
+  if (saved.ownerKey === current.ownerKey || saved.ownerKey === 'guest') {
+    // A saved guest cart belongs to the guest unless created during the first session check.
+    const ownerConfirmed = saved.ownerKey !== 'guest' || (items.length > 0 && saved.awaitingSession !== true)
+    return { ...current, ownerKey: saved.ownerKey, ownerConfirmed, items, pendingAccountCart: null }
+  }
+  if (!saved.ownerKey.startsWith('user:')) return current
+  // No account contents are exposed on a shared device until the session is confirmed.
+  return { ...current, ownerKey: 'guest', ownerConfirmed: false, items: [], pendingAccountCart: { ownerKey: saved.ownerKey, items } }
+}
+
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
       items: [],
       isDrawerOpen: false,
-      ownerKey: null,
+      ownerKey: 'guest',
+      ownerConfirmed: false,
+      pendingAccountCart: null,
 
       addItem(line) {
         set((state) => {
@@ -145,33 +205,36 @@ export const useCartStore = create<CartState>()(
 
       syncOwner(ownerId) {
         const nextOwnerKey = toOwnerKey(ownerId)
-        set((state) => {
-          // Legacy persisted carts (without ownerKey) are ambiguous: reset once.
-          if (state.ownerKey == null) {
-            if (state.items.length === 0) return { ownerKey: nextOwnerKey }
-            return { ownerKey: nextOwnerKey, items: [] }
-          }
-          if (state.ownerKey === nextOwnerKey) return state
-          return { ownerKey: nextOwnerKey, items: [] }
-        })
+        const state = get()
+        if (state.ownerConfirmed && state.ownerKey === nextOwnerKey) return
+        const owner = { ownerKey: nextOwnerKey, ownerConfirmed: true, pendingAccountCart: null }
+        if (state.pendingAccountCart?.ownerKey === nextOwnerKey) {
+          set({ ...owner, items: mergeCart(state.pendingAccountCart, state.items) })
+        } else if (state.ownerKey === nextOwnerKey || (!state.ownerConfirmed && !state.pendingAccountCart)) {
+          set(owner)
+        } else {
+          set({ ...owner, items: [], isDrawerOpen: false })
+        }
       },
 
       openDrawer: () => set({ isDrawerOpen: true }),
       closeDrawer: () => set({ isDrawerOpen: false }),
       toggleDrawer: () => set((s) => ({ isDrawerOpen: !s.isDrawerOpen })),
-      clearCart: () => set({ items: [] }),
+      clearCart: () => set({ items: [], pendingAccountCart: null }),
     }),
     {
       name: 'innerhealth-cart',
+      storage: cartStorage,
+      merge: restoreCart,
       /** Persist only productId and quantity to reduce localStorage size. */
-      partialize: (state) => ({
-        ownerKey: state.ownerKey,
-        // Important: never persist gift lines. Gift lines are derived state and must be recalculated,
-        // otherwise they get rehydrated as regular lines (without isGift) and duplicate on refresh.
-        items: state.items
-          .filter((i) => i.isGift !== true)
-          .map(({ productId, quantity }) => ({ productId, quantity })),
-      }),
+      partialize: (state) => {
+        // On reload, keep new additions under the same account lock as the restored lines.
+        const lines = state.pendingAccountCart ? mergeCart(state.pendingAccountCart, state.items) : state.items
+        const items = lines.filter(i => !i.isGift).map(({ productId, quantity }) => ({ productId, quantity }))
+        const result: SavedCart = { ownerKey: state.pendingAccountCart?.ownerKey ?? state.ownerKey, items }
+        if (!state.ownerConfirmed && !state.pendingAccountCart && items.length) result.awaitingSession = true
+        return result
+      },
     }
   )
 )

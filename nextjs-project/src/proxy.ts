@@ -1,7 +1,7 @@
 import { withAuth } from 'next-auth/middleware'
 import { NextResponse } from 'next/server'
 import { ADMIN_BRAND_COOKIE_NAME } from '@/lib/brand/brand-context'
-import { normalizeBrandId, type BrandId } from '@/lib/brand/brand'
+import { normalizeBrandId, resolveBrandFromForwardedAndHost, type BrandId } from '@/lib/brand/brand'
 import { CDN_URL } from '@/lib/cdn'
 
 const SERVICE_HEADER = 'x-service-key'
@@ -16,16 +16,10 @@ function getAdminSecretPath(): string {
 }
 
 function resolveRedirectBrand(request: Request): BrandId {
-  const forwardedBrand = request.headers.get('x-brand')?.trim().toLowerCase()
-  if (forwardedBrand === 'sprint-power') return 'sprint-power'
-
-  const host = (
-    request.headers.get('x-forwarded-host') ||
-    request.headers.get('host') ||
-    ''
-  ).toLowerCase()
-  if (host.includes('sprint')) return 'sprint-power'
-  return 'inner'
+  return resolveBrandFromForwardedAndHost(
+    request.headers.get('x-brand'),
+    request.headers.get('x-forwarded-host') || request.headers.get('host') || new URL(request.url).hostname
+  )
 }
 
 function getCanonicalOrigin(brandId: BrandId): string {
@@ -135,16 +129,18 @@ export async function applyRedirectIfMatched(request: Request): Promise<NextResp
   if (pathname.startsWith('/api') || pathname.startsWith('/_next') || pathname.startsWith('/login')) return null
   if (pathname.startsWith(`/${adminSecretPath}`)) return null
   const base = new URL(request.url).origin
+  const brandId = resolveRedirectBrand(request)
   const checkUrl = `${base}/api/redirect-check?path=${encodeURIComponent(pathname)}`
   try {
-    const res = await fetch(checkUrl, { cache: 'no-store' })
+    // The internal lookup may see only the container host, not the public storefront.
+    const res = await fetch(checkUrl, { cache: 'no-store', headers: { 'x-brand': brandId } })
     if (res.status !== 200) return null
     const body = await res.json()
     const destination = body?.destination
     const statusCode = Number(body?.statusCode)
     if (!destination || typeof destination !== 'string') return null
     const code = REDIRECT_STATUS_CODES.has(statusCode) ? statusCode : 301
-    const target = createRedirectLocation(destination, request, resolveRedirectBrand(request))
+    const target = createRedirectLocation(destination, request, brandId)
     return new NextResponse(null, {
       status: code,
       headers: { Location: target },

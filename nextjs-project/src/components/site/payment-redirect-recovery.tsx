@@ -7,7 +7,7 @@ import {
   type PendingPaymentRedirect,
 } from '@/lib/payment-redirect-recovery'
 
-export function PaymentRedirectRecovery({ payment, brandId }: { payment?: string; brandId: string }) {
+export function PaymentRedirectRecovery({ orderId, brandId }: { orderId?: string; brandId: string }) {
   const [pending, setPending] = useState<PendingPaymentRedirect | null>(null)
 
   useEffect(() => {
@@ -17,7 +17,7 @@ export function PaymentRedirectRecovery({ payment, brandId }: { payment?: string
     return () => window.removeEventListener(PAYMENT_REDIRECT_UPDATED_EVENT, refresh)
   }, [])
 
-  if (payment === 'success' || !pending || pending.brandId !== brandId) return null
+  if (!pending || pending.brandId !== brandId || (orderId && pending.orderId !== orderId)) return null
 
   return (
     <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-amber-900">

@@ -8,6 +8,28 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 describe('sales attribution', () => {
+  it('projects only recognized drawer interactions, separate from checkout starts', () => {
+    const now = new Date()
+    const event = {
+      type: 'CLICK' as const, occurredAt: now, path: '/catalog', sessionId: 'v1-' + crypto.randomUUID(),
+    }
+    for (const cartAction of ['CART_DRAWER_OPEN', 'CART_DRAWER_CLOSE', 'CART_DRAWER_CHECKOUT']) {
+      expect(salesTouches({ ...event, meta: { kind: 'cart_drawer', cartAction, productId: 'private' } }, 'inner', now))
+        .toEqual([{ brand: 'inner', channel: 'unknown', device: 'unknown', visit: event.sessionId, step: cartAction, occurredAt: now }])
+    }
+    expect(salesTouches({ ...event, meta: { kind: 'cart_drawer', cartAction: 'CHECKOUT_START' } }, 'inner', now)).toEqual([])
+    expect(salesTouches({ ...event, meta: { kind: 'ui_click', cartAction: 'CART_DRAWER_OPEN' } }, 'inner', now)).toEqual([])
+  })
+
+  it('counts a blocked submit once per session and never treats a hidden tab as abandonment', () => {
+    const blocked = { metadata: { action: 'checkout_submit_blocked', data: { reason: 'missing_ozon_quote' } } }
+    const hidden = { metadata: { action: 'checkout_form_hidden', data: { deliveryReady: false } } }
+    const report = checkoutReport([{ status: 'ACTIVE', currentStep: 'DELIVERY', deliveryMethod: 'ozon_pvz',
+      order: null, events: [blocked, blocked, hidden, hidden] }], 'inner')
+    expect(report.observations.get('Отправка недоступна · нет тарифа Ozon')).toMatchObject({ count: 1, submitted: 0, abandoned: 0 })
+    expect(report.observations.get('Форма скрыта до выбора доставки')?.count).toBe(1)
+    expect(report.stops.size).toBe(0)
+  })
   it('recognizes automated traffic without treating a phone model as a crawler', () => {
     for (const ua of ['YandexBot/3', 'Googlebot/2', 'HeadlessChrome/135']) expect(isRobot(ua)).toBe(true)
     for (const ua of [null, 'Android 14 CUBOT/1', 'iPhone Mobile Safari', 'Chrome/135']) expect(isRobot(ua)).toBe(false)

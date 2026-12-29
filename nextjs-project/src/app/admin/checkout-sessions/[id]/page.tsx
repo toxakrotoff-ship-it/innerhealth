@@ -1,6 +1,6 @@
 'use client'
 
-import { deliveryReasons } from '@/lib/cart-activity'
+import { checkoutReasons, deliveryReasons } from '@/lib/cart-activity'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -130,6 +130,8 @@ const CART_ACTION_LABELS: Record<string, string> = {
   cdek_widget_calculate: 'Виджет рассчитал тарифы СДЭК',
   cdek_widget_status: 'Изменился статус карты СДЭК',
   checkout_validation_failed: 'Проверка оформления не прошла',
+  checkout_submit_blocked: 'Попытка отправки при неактивной кнопке',
+  checkout_form_hidden: 'Страница оформления скрыта',
   checkout_submit_start: 'Нажал «Оформить заказ»',
   checkout_submit_failed: 'Сервер отклонил оформление',
   checkout_submit_error: 'Ошибка при оформлении',
@@ -160,20 +162,20 @@ function cartActivityText(metadata: unknown): string | null {
     ? record.data as Record<string, unknown>
     : {}
   const deliveryLabels: Record<string, string> = {
-    pickup: 'самовывоз из офиса', cdek_pvz: 'СДЭК ПВЗ', cdek_door: 'СДЭК до двери',
+    pickup: 'самовывоз из офиса', cdek_pvz: 'СДЭК ПВЗ', cdek_door: 'СДЭК до двери', ozon_pvz: 'Ozon ПВЗ',
   }
   const reasonLabels: Record<string, string> = {
     ...deliveryReasons,
-    missing_contact: 'нет имени', invalid_phone: 'некорректный телефон',
-    invalid_email: 'некорректный email', missing_city_code: 'не выбран город',
-    missing_pvz_or_tariff: 'нет ПВЗ или тарифа', missing_door_tariff: 'нет тарифа до двери',
-    missing_door_address: 'не заполнен адрес', privacy_not_accepted: 'нет согласия',
+    ...checkoutReasons,
   }
   const parts = [
     typeof data.deliveryMethod === 'string' ? deliveryLabels[data.deliveryMethod] ?? null : null,
     typeof data.mode === 'string' ? (data.mode === 'map' ? 'карта' : 'ручной ввод') : null,
     typeof data.widgetStatus === 'string' ? data.widgetStatus : null,
     typeof data.reason === 'string' ? reasonLabels[data.reason] ?? null : null,
+    data.deliveryReady === false ? 'доставка не выбрана' : null,
+    data.contactReady === false ? 'контакты не заполнены' : null,
+    action === 'checkout_form_hidden' && data.accepted === false ? 'нет согласия' : null,
     typeof data.pvzCode === 'string' ? `ПВЗ ${data.pvzCode}` : null,
     typeof data.tariffCode === 'number' ? `тариф ${data.tariffCode}` : null,
     typeof data.deliverySum === 'number' ? `${data.deliverySum} ₽` : null,

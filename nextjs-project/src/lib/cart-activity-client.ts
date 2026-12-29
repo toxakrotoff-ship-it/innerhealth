@@ -7,6 +7,7 @@ let sessionId: string | null = null
 let brandId: BrandId | undefined
 let queue: CartActivityEvent[] = []
 let flushTimer: number | null = null
+const recentIssues = new Map<string, number>()
 
 function endpoint(): string | null {
   if (!sessionId) return null
@@ -19,6 +20,7 @@ export function bindCartActivitySession(id: string | null, brand?: BrandId): voi
     if (flushTimer != null && typeof window !== 'undefined') window.clearTimeout(flushTimer)
     flushTimer = null
     queue = []
+    recentIssues.clear()
   }
   sessionId = id
   brandId = brand
@@ -60,6 +62,13 @@ export function trackCartActivity(input: {
   data?: Record<string, unknown>
 }): void {
   if (!(cartActivityActions as readonly string[]).includes(input.action)) return
+  const data = sanitizeCartActivityData(input.data)
+  if (input.action === 'checkout_submit_blocked' || input.action === 'checkout_validation_failed' || input.action === 'checkout_form_hidden') {
+    const key = [input.action, data.deliveryMethod, data.reason, data.accepted, data.contactReady, data.deliveryReady].join('|')
+    const now = Date.now()
+    if (now - (recentIssues.get(key) ?? -Infinity) < 15_000) return
+    recentIssues.set(key, now)
+  }
   queue.push({
     id: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -67,7 +76,7 @@ export function trackCartActivity(input: {
     scope: input.scope,
     action: input.action as CartActivityEvent['action'],
     occurredAt: new Date().toISOString(),
-    data: sanitizeCartActivityData(input.data),
+    data,
   })
   if (queue.length > 200) queue.shift()
   scheduleFlush()

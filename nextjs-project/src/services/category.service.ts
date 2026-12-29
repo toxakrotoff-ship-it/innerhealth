@@ -3,8 +3,9 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { BrandId } from '@/lib/brand/brand'
 import { resolveDbBrand } from '@/lib/brand/brand-db'
-import { isSprintPowerBrand, SPRINT_POWER_PRODUCT_BRAND } from '@/lib/brand/brand-scope'
-import { productCardSelect } from '@/services/product.service'
+import { getPromotionsCategorySlug, isSprintPowerBrand, SPRINT_POWER_PRODUCT_BRAND } from '@/lib/brand/brand-scope'
+import { countPublicPromotionProducts, productCardSelect } from '@/services/product.service'
+import { countPublicGiftPromotions } from '@/services/gift-promotion.service'
 
 const categoryOrderBy = [{ sortOrder: 'asc' as const }, { title: 'asc' as const }]
 
@@ -74,7 +75,7 @@ const publicCategoryPageBaseSelect = Prisma.validator<Prisma.CategorySelect>()({
 
 export type PublicCategoryMetadata = Prisma.CategoryGetPayload<{
   select: typeof publicCategoryMetadataSelect
-}>
+}> & { _count: { products: number; children: number } }
 
 export type PublicCategoryPage = Prisma.CategoryGetPayload<{
   select: typeof publicCategoryPageBaseSelect
@@ -113,13 +114,39 @@ function buildPublicProductWhere(brandId: BrandId | null | undefined): Prisma.Pr
   }
 }
 
+/** Share the same visibility criteria between the sitemap and page metadata. */
+export function categoryIndexCounts(brandId: BrandId | null) {
+  return {
+    select: {
+      children: { where: { isPublished: true, brand: resolveDbBrand(brandId) } },
+      products: { where: { product: { ...buildPublicProductWhere(brandId), slug: { not: null } } } },
+    },
+  } satisfies Prisma.CategoryCountOutputTypeDefaultArgs
+}
+
+export async function isCategoryIndexable(
+  slug: string,
+  brandId: BrandId,
+  counts?: PublicCategoryMetadata['_count']
+): Promise<boolean> {
+  if (isSprintPowerBrand(brandId) || counts?.children || counts?.products) return true
+  if (slug !== getPromotionsCategorySlug(brandId)) return false
+
+  // The promotions page also includes discounted products and current gifts not assigned to a category.
+  const [discounts, gifts] = await Promise.all([
+    countPublicPromotionProducts(brandId),
+    countPublicGiftPromotions(new Date(), brandId),
+  ])
+  return discounts + gifts > 0
+}
+
 export async function getPublicCategoryMetadataBySlug(
   slug: string,
   brandId: BrandId | null = null
 ): Promise<PublicCategoryMetadata | null> {
   return prisma.category.findUnique({
     where: { brand_slug: { brand: resolveDbBrand(brandId), slug } },
-    select: publicCategoryMetadataSelect,
+    select: { ...publicCategoryMetadataSelect, _count: categoryIndexCounts(brandId) },
   })
 }
 

@@ -9,33 +9,31 @@ export interface ParsedCatalogSearch {
   view: 'grid' | 'list'
 }
 
-export function parseCatalogSearchParams(sp: {
-  page?: string
-  q?: string
-  minPrice?: string
-  maxPrice?: string
-  brand?: string
-  promo?: string
-  sort?: string
-  view?: string
-}): ParsedCatalogSearch {
-  const q = sp.q?.trim() ?? ''
-  const minPrice = sp.minPrice ? Number(sp.minPrice) : undefined
-  const maxPrice = sp.maxPrice ? Number(sp.maxPrice) : undefined
-  const promoOnly = sp.promo === '1'
-  const brands = (sp.brand ?? '')
+export type CatalogSearchParams = Partial<Record<
+  'page' | 'q' | 'minPrice' | 'maxPrice' | 'brand' | 'promo' | 'sort' | 'view',
+  string | string[]
+>>
+
+export function parseCatalogSearchParams(sp: CatalogSearchParams): ParsedCatalogSearch {
+  // Next supplies arrays for repeated URL keys. Use the first value as URLSearchParams.get does.
+  const first = (value?: string | string[]) => Array.isArray(value) ? value[0] : value
+  const q = first(sp.q)?.trim() ?? ''
+  const minPrice = Number(first(sp.minPrice) || NaN)
+  const maxPrice = Number(first(sp.maxPrice) || NaN)
+  const promoOnly = first(sp.promo) === '1'
+  const brands = (first(sp.brand) ?? '')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean)
-  const sort =
-    sp.sort === 'price_asc' || sp.sort === 'price_desc' || sp.sort === 'name_asc' ? sp.sort : 'newest'
-  const view = sp.view === 'list' ? 'list' : 'grid'
-  const page = Math.max(1, parseInt(String(sp.page), 10) || 1)
+  const order = first(sp.sort)
+  const sort = order === 'price_asc' || order === 'price_desc' || order === 'name_asc' ? order : 'newest'
+  const view = first(sp.view) === 'list' ? 'list' : 'grid'
+  const page = Math.max(1, parseInt(first(sp.page) ?? '', 10) || 1)
   return {
-    page,
+    page: Number.isSafeInteger(page) ? page : 1,
     q,
-    minPrice: minPrice != null && !Number.isNaN(minPrice) ? minPrice : undefined,
-    maxPrice: maxPrice != null && !Number.isNaN(maxPrice) ? maxPrice : undefined,
+    minPrice: Number.isFinite(minPrice) ? minPrice : undefined,
+    maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
     brands,
     promoOnly,
     sort,

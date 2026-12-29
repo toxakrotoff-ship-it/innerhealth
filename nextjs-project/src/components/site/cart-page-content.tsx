@@ -26,6 +26,7 @@ import {
 } from '@/lib/mappers/user-address-to-shipping'
 import { applyPhoneMask, validatePhoneRu } from '@/lib/phone-mask'
 import { validateEmail } from '@/lib/validations/contact'
+import { preparePurchaseAttribution, purchaseHeaders } from '@/lib/analytics/purchase-client'
 import { currentVisit } from '@/lib/analytics/visit'
 import { logAnalyticsEvent } from '@/lib/analytics/analytics-client'
 import { logCartDebug } from '@/lib/cart-debug-log'
@@ -164,6 +165,10 @@ export function CartPageContent({
   const [trackingReady, setTrackingReady] = useState(false)
   const checkoutSessionStartedRef = useRef(false)
   const pageMountedTrackedRef = useRef(false)
+  const metrikaClientId = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (brandId !== 'sprint-power') preparePurchaseAttribution(id => { metrikaClientId.current = id })
+  }, [brandId])
   const checkoutContactSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const checkoutCartSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -439,6 +444,44 @@ export function CartPageContent({
   // Zero is a valid quote. Only an unresolved rate is null in the checkout snapshot.
   const trackedRate = deliveryMethod === 'pickup' ? 0 : deliveryMethod === 'ozon_pvz'
     ? ozonSelection?.deliverySum : deliveryMethod === 'cdek_pvz' ? pvzTariff?.deliverySum : doorTariff?.deliverySum
+
+  const missingOzonQuote = deliveryMethod === 'ozon_pvz' && (!ozonEnabled || !ozonSelection)
+  const submitDisabled = submitting || !isPrivacyAccepted || missingOzonQuote
+
+  function recordBlockedSubmit() {
+    if (submitting || !submitDisabled) return
+    const blocked = (reason: string) => logCartDebug({
+      scope: 'cart', event: 'checkout_submit_blocked', data: { deliveryMethod, reason },
+    })
+    if (!isPrivacyAccepted) blocked('privacy_not_accepted')
+    if (missingOzonQuote) blocked('missing_ozon_quote')
+  }
+
+  const contactReady = Boolean(formData.fullName.trim()) && validatePhoneRu(formData.phone).valid && validateEmail(formData.email).valid
+  const deliveryReady = deliveryMethod === 'pickup' || (deliveryMethod === 'ozon_pvz'
+    ? !missingOzonQuote
+    : deliveryMethod === 'cdek_pvz'
+      ? Boolean(selectedPvz?.code && pvzTariff?.tariffCode)
+      : Boolean(doorTariff?.tariffCode && doorAddress.street.trim() && doorAddress.house.trim()))
+
+  useEffect(() => {
+    if (!items.length || submitting || orderSuccess) return
+    // Backgrounding is a snapshot, not abandonment. A session can resume and pay.
+    const snapshot = () => {
+      logCartDebug({
+        scope: 'cart', event: 'checkout_form_hidden',
+        data: { deliveryMethod, accepted: isPrivacyAccepted, contactReady, deliveryReady },
+      })
+      void flushCartActivity()
+    }
+    const onVisibility = () => { if (document.visibilityState === 'hidden') snapshot() }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', snapshot)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', snapshot)
+    }
+  }, [items.length, submitting, orderSuccess, deliveryMethod, isPrivacyAccepted, contactReady, deliveryReady])
 
   // Синхронизация снимка корзины (debounce) — только последнее состояние, не история.
   useEffect(() => {
@@ -773,7 +816,7 @@ export function CartPageContent({
     if (!fullName || !phoneCheck.valid || !emailCheck.valid) {
       logCartDebug({
         scope: 'cart', event: 'checkout_validation_failed',
-        data: { reason: !fullName ? 'missing_contact' : !phoneCheck.valid ? 'invalid_phone' : 'invalid_email' },
+        data: { deliveryMethod, reason: !fullName ? 'missing_contact' : !phoneCheck.valid ? 'invalid_phone' : 'invalid_email' },
       })
       return
     }
@@ -789,7 +832,6 @@ export function CartPageContent({
         data: {
           reason: 'missing_city_code',
           deliveryMethod,
-          selectedCity: selectedCity?.city ?? formData.city ?? null,
         },
       })
       setDeliveryError(
@@ -836,14 +878,16 @@ export function CartPageContent({
         data: {
           reason: 'missing_door_address',
           deliveryMethod,
-          street: doorAddress.street || null,
-          house: doorAddress.house || null,
         },
       })
       setDeliveryError('Укажите улицу и дом для доставки СДЭК')
       return
     }
     if (deliveryMethod === 'ozon_pvz' && (!ozonEnabled || !ozonSelection || Date.parse(ozonSelection.expiresAt) <= Date.now())) {
+      logCartDebug({
+        scope: 'cart', event: 'checkout_submit_blocked',
+        data: { deliveryMethod, reason: ozonSelection ? 'ozon_quote_expired' : 'missing_ozon_quote' },
+      })
       setDeliveryError('Выберите пункт выдачи Ozon и рассчитайте стоимость доставки')
       return
     }
@@ -891,7 +935,11 @@ export function CartPageContent({
         : '/api/orders'
       const res = await fetch(orderEndpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(visit ? { 'x-store-visit': visit.id } : {}) },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(visit ? { 'x-store-visit': visit.id } : {}),
+          ...(brandId !== 'sprint-power' ? purchaseHeaders(metrikaClientId.current) : {}),
+        },
         body: JSON.stringify({
           items: items
             .filter((i) => i.isGift !== true)
@@ -977,6 +1025,7 @@ export function CartPageContent({
             JSON.stringify({
               orderId: data.id,
               paymentId: data.paymentId,
+              receipt: data.receipt,
               value: totalWithDelivery,
               deliveryMethod,
               items: nonGiftItems,
@@ -1065,7 +1114,13 @@ export function CartPageContent({
   }
 
   return (
-    <form onSubmit={handleSubmitOrder} noValidate className="space-y-8">
+    <form
+      onSubmit={handleSubmitOrder} noValidate className="space-y-8"
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Enter' && !e.repeat && e.target instanceof HTMLInputElement &&
+          ['cart-full-name', 'cart-phone', 'cart-email'].includes(e.target.id)) recordBlockedSubmit()
+      }}
+    >
       {/* Список товаров на всю ширину */}
       <div className="space-y-4 xl:space-y-6 2xl:space-y-8 3xl:space-y-10 4xl:space-y-12 5xl:space-y-14 6xl:space-y-16">
         {items.map((line) => {
@@ -1850,7 +1905,8 @@ export function CartPageContent({
         </label>
         <button
           type="submit"
-          disabled={submitting || !isPrivacyAccepted || (deliveryMethod === 'ozon_pvz' && (!ozonEnabled || !ozonSelection))}
+          disabled={submitDisabled}
+          onPointerUp={(e) => { if (e.button === 0) recordBlockedSubmit() }}
           className={cn(
             'min-h-[44px] w-full rounded-full py-3 font-medium disabled:opacity-50',
             isSprintTheme ? 'bg-[#7AA2FF] text-slate-950 hover:bg-[#9AB8FF]' : 'bg-action-blue text-gray-800 hover:bg-action-blue/90'

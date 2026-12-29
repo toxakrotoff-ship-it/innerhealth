@@ -11,18 +11,22 @@ interface SessionResponse {
 
 export function CartOwnerSync() {
   useEffect(() => {
-    let isCancelled = false
+    let currentRequest: AbortController | undefined
 
     const syncOwner = async () => {
+      currentRequest?.abort()
+      const controller = new AbortController()
+      currentRequest = controller
       try {
         const response = await fetch('/api/auth/session', {
           method: 'GET',
           credentials: 'include',
           cache: 'no-store',
+          signal: controller.signal,
         })
         if (!response.ok) return
         const payload = (await response.json()) as SessionResponse | null
-        if (isCancelled) return
+        if (controller.signal.aborted) return
         const ownerId = payload?.user?.id ?? null
         useCartStore.getState().syncOwner(ownerId)
       } catch {
@@ -44,7 +48,7 @@ export function CartOwnerSync() {
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
-      isCancelled = true
+      currentRequest?.abort()
       window.removeEventListener('focus', handleFocus)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }

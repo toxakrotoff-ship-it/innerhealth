@@ -31,7 +31,7 @@ describe('paid order flow with durable 1C event', () => {
 
   it('starts existing shipment and notification actions only after the event transaction commits', async () => {
     expect(await transitionOrderToPaid('order-1', 'webhook')).toMatchObject({ changed: true, status: 'paid' })
-    expect(mocks.transition).toHaveBeenCalledExactlyOnceWith('order-1')
+    expect(mocks.transition).toHaveBeenCalledExactlyOnceWith('order-1', undefined, undefined)
     expect(mocks.paidNotifications).toHaveBeenCalledExactlyOnceWith('order-1')
     expect(mocks.after).toHaveBeenCalledTimes(2)
     expect(mocks.transition.mock.invocationCallOrder[0]).toBeLessThan(mocks.shipping.mock.invocationCallOrder[0])

@@ -161,7 +161,7 @@ export async function syncOnePendingOrder(
     }
 
     if (paymentStatus === 'succeeded' && previousOrderStatus !== 'paid') {
-      const result = await transitionOrderToPaid(candidate.id, source)
+      const result = await transitionOrderToPaid(candidate.id, source, payment?.capturedAt)
       await trackCheckoutForOrderBestEffort(candidate.id, async (sessionId) => {
         await trackPaymentCallback(sessionId, toCheckoutSource(source), { status: paymentStatus })
         await transitionCheckoutToPaymentSucceeded(sessionId, toCheckoutSource(source))

@@ -140,6 +140,7 @@ export interface YookassaCancellationDetails {
 
 /** Ответ GET /payments/{id} — только нужные поля для верификации webhook. */
 export interface YookassaGetPaymentResponse {
+  captured_at?: string
   id: string
   status: string
   metadata?: { orderId?: string }
@@ -226,6 +227,7 @@ export async function getYookassaPayment(
   status: string
   metadata?: { orderId?: string }
   cancellationDetails?: YookassaCancellationDetails
+  capturedAt?: Date
 } | null> {
   let creds: YookassaCredentials
   try {
@@ -241,7 +243,12 @@ export async function getYookassaPayment(
   })
   if (!res.ok) return null
   const data = (await res.json()) as YookassaGetPaymentResponse
-  return { status: data.status, metadata: data.metadata, cancellationDetails: data.cancellation_details }
+  if (data.id && data.id !== paymentId) return null
+  const capturedAt = data.captured_at ? new Date(data.captured_at) : undefined
+  return {
+    status: data.status, metadata: data.metadata, cancellationDetails: data.cancellation_details,
+    ...(capturedAt && Number.isFinite(capturedAt.getTime()) ? { capturedAt } : {}),
+  }
 }
 
 /**

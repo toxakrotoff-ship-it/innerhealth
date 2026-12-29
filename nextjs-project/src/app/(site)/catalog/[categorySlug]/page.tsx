@@ -37,6 +37,7 @@ import {
   getPublicCategoryBySlug,
   getPublicCategoryMetadataBySlug,
   getPublishedCategoryTree,
+  isCategoryIndexable,
 } from '@/services/category.service'
 
 function htmlToPlainText(html: string): string {
@@ -105,14 +106,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     host: headerStore.get('x-forwarded-host') || headerStore.get('host'),
   })
   const brandSite = getBrandSiteConfig(activeBrand)
-  const category = await getPublicCategoryMetadataBySlug(categorySlug, activeBrand)
-  if (!category && categorySlug === getPromotionsCategorySlug(activeBrand)) {
-    return buildMetadataWithSocial({
-      title: 'Акции',
-      description: `Актуальные акции и подарки ${brandSite.title}.`,
-      path: `/catalog/${categorySlug}`,
-    })
-  }
+  const storedCategory = await getPublicCategoryMetadataBySlug(categorySlug, activeBrand)
+  const category = storedCategory ?? (categorySlug === getPromotionsCategorySlug(activeBrand)
+    ? buildPromotionsCategoryFallback(brandSite.title, categorySlug)
+    : null)
   if (!category) {
     return {}
   }
@@ -140,14 +137,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const metadataTitle = trimToNull(category.seoTitle) ?? trimToNull(category.pageTitle) ?? category.title
   const metadataDescription = normalizeSeoDescription(category.seoDescription, 200) ?? description
   const imageAlt = resolveCategoryImageAlt(category)
+  const index = await isCategoryIndexable(categorySlug, activeBrand, storedCategory?._count)
 
-  return buildMetadataWithSocial({
-    title: metadataTitle,
-    description: metadataDescription,
-    path,
-    keywords: parseSeoKeywords(category.seoKeywords),
-    image: trimToNull(category.image) ? { url: trimToNull(category.image)!, alt: imageAlt } : null,
-  })
+  return {
+    ...buildMetadataWithSocial({
+      title: metadataTitle,
+      description: metadataDescription,
+      path,
+      keywords: parseSeoKeywords(category.seoKeywords),
+      image: trimToNull(category.image) ? { url: trimToNull(category.image)!, alt: imageAlt } : null,
+    }),
+    ...(!index && { robots: { index: false, follow: true } }),
+  }
 }
 
 export default async function CategoryPage({ params }: PageProps) {

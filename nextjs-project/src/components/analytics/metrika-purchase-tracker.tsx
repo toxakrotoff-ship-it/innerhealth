@@ -1,88 +1,144 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import { pushMetrikaEcommerceEvent } from '@/lib/analytics/metrika-ecommerce'
+import { useEffect, useState } from 'react'
+import { pushMetrikaEcommerceEvent, type MetrikaEcommerceItem } from '@/lib/analytics/metrika-ecommerce'
 import { reachMetrikaGoal } from '@/lib/analytics/metrika'
-import { clearPendingPaymentRedirect } from '@/lib/payment-redirect-recovery'
+import { clearPendingPaymentRedirect, readPendingPaymentRedirect } from '@/lib/payment-redirect-recovery'
 
 interface PendingPaymentSnapshot {
   orderId: string
   paymentId: string
+  receipt?: string
   createdAt: string
 }
 
-interface MetrikaPurchaseApiPayload {
-  ok?: boolean
+interface PaymentResult {
+  status: 'paid' | 'canceled' | 'pending' | 'unknown'
+  orderId?: string
   eligible?: boolean
   order?: {
-    id?: string
-    status?: string
-    currency?: string
-    value?: unknown
-    items?: unknown
+    id: string
+    currency: string
+    value: number
+    items: MetrikaEcommerceItem[]
   }
 }
 
-interface MetrikaPurchaseTrackerProps {
-  payment?: string
-}
-
 const STORAGE_KEY = 'ih_pending_yookassa_payment'
+const RETRY_DELAYS = [0, 1000, 2000, 4000, 8000, 15000, 30000, 60000]
 
 function readPendingSnapshot(): PendingPaymentSnapshot | null {
-  if (typeof window === 'undefined') return null
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<PendingPaymentSnapshot>
-    if (!parsed.orderId || !parsed.paymentId) return null
-    return { orderId: String(parsed.orderId), paymentId: String(parsed.paymentId), createdAt: String(parsed.createdAt ?? '') }
+    const parsed = JSON.parse(raw) as PendingPaymentSnapshot
+    const age = Date.now() - Date.parse(parsed.createdAt)
+    if (!Number.isFinite(age) || age < 0 || age > 24 * 60 * 60 * 1000) return null
+    if (typeof parsed.orderId !== 'string' || !/^[\w-]{1,128}$/.test(parsed.orderId)) return null
+    if (typeof parsed.paymentId !== 'string' || !/^[\w-]{1,128}$/.test(parsed.paymentId)) return null
+    return parsed
   } catch {
     return null
   }
 }
 
-export function MetrikaPurchaseTracker({ payment }: MetrikaPurchaseTrackerProps) {
-  const sentRef = useRef(false)
+function finishPayment(result: PaymentResult, brandId: string) {
+  if (!result.orderId) return
+  clearPendingPaymentRedirect(result.orderId)
+  try {
+    if (readPendingSnapshot()?.orderId === result.orderId) window.localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Storage is optional for signed returns.
+  }
+
+  const order = result.order
+  if (brandId !== 'inner' || !result.eligible || !order || order.id !== result.orderId || result.status !== 'paid') return
+  try {
+    reachMetrikaGoal('purchase', { orderId: order.id })
+    pushMetrikaEcommerceEvent({
+      event: 'purchase',
+      ecommerce: {
+        transaction_id: order.id,
+        currency: order.currency,
+        value: order.value,
+        items: order.items,
+      },
+    })
+  } catch {
+    // The order status does not depend on the browser counter.
+  }
+}
+
+async function checkPayment(id: string, paymentId?: string): Promise<PaymentResult | null> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 8000)
+  try {
+    const response = await fetch(`/api/orders/${encodeURIComponent(id)}/metrika-purchase`, {
+      method: 'POST',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: paymentId ? { 'x-payment-id': paymentId } : { 'x-payment-return': 'receipt' },
+    })
+    if (response.status === 404) return null
+    if (!response.ok) throw new Error('Payment check temporarily unavailable')
+    const data = await response.json()
+    if (data?.ok !== true || !['paid', 'canceled', 'pending', 'unknown'].includes(data.status)) return null
+    return data as PaymentResult
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+/** A return URL requests a check. Only the verified server response determines the outcome. */
+export function usePaymentReturn(brandId: string, payment?: string, receipt?: string) {
+  const [result, setResult] = useState<PaymentResult>()
 
   useEffect(() => {
-    if (payment !== 'success') return
-    if (sentRef.current) return
+    if (payment !== 'return' && payment !== 'success' && payment !== 'cancel') return
+    if (receipt && (payment !== 'return' || !/^[a-f0-9-]{36}$/.test(receipt))) return
+    const snapshot = readPendingSnapshot()
+    const redirect = readPendingPaymentRedirect()
+    const legacy = snapshot && (snapshot.receipt ?? '') === (receipt ?? '') &&
+      (!redirect || redirect.orderId === snapshot.orderId) ? snapshot : null
+    if (!receipt && !legacy) return
 
-    const pending = readPendingSnapshot()
-    if (!pending) return
-
-    sentRef.current = true
-
-    const url = `/api/orders/${encodeURIComponent(pending.orderId)}/metrika-purchase?paymentId=${encodeURIComponent(pending.paymentId)}`
-
-    void fetch(url, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: MetrikaPurchaseApiPayload | null) => {
-        if (!payload?.ok || payload?.eligible !== true) return
-        const order = payload.order
-        if (!order?.id || order?.status !== 'paid') return
-
-        reachMetrikaGoal('purchase', { orderId: order.id })
-        pushMetrikaEcommerceEvent({
-          event: 'purchase',
-          ecommerce: {
-            transaction_id: order.id,
-            currency: order.currency ?? 'RUB',
-            value: Number(order.value ?? 0),
-            items: Array.isArray(order.items) ? order.items : [],
-          },
-        })
-
-        try {
-          window.localStorage.removeItem(STORAGE_KEY)
-        } catch {
-          // ignore
+    let active = true
+    let attempt = 0
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        let response = receipt ? await checkPayment(receipt) : null
+        // Legacy returns and browsers without first-party cookies can still prove
+        // possession of this exact order/payment pair. Never use another tab's pair.
+        if (!response?.orderId && legacy) {
+          try {
+            response = await checkPayment(legacy.orderId, legacy.paymentId) ?? response
+          } catch (error) {
+            if (!response) throw error
+            // A failed pair check must not hide an already verified status.
+          }
         }
-        clearPendingPaymentRedirect(order.id)
-      })
-      .catch(() => {})
-  }, [payment])
+        if (!response) return
+        if (response.status !== 'pending') {
+          if (active) setResult(response)
+          // An already claimed response must be handled even if the cart unmounted.
+          finishPayment(response, brandId)
+          return
+        }
+        if (active && attempt >= 2) setResult(response)
+      } catch {
+        // A late webhook and a transient network failure both deserve a bounded retry.
+      }
+      attempt++
+      if (active && attempt < RETRY_DELAYS.length) timer = setTimeout(poll, RETRY_DELAYS[attempt])
+    }
 
-  return null
+    timer = setTimeout(poll, RETRY_DELAYS[0])
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [brandId, payment, receipt])
+
+  return result
 }

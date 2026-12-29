@@ -1,12 +1,13 @@
 import { after, NextResponse } from 'next/server'
+import { isRobot } from '@/lib/analytics/robot'
 import { createOrderBodySchema } from '@/lib/validations/order'
 import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit'
 import {
   createYookassaPayment,
   buildReceiptItemsFromOrderItems,
   appendDeliveryReceiptItem,
-  getBaseUrl,
 } from '@/lib/yookassa'
+import { BROWSER_COOKIE, createPaymentReturn, returnCookieOptions } from '@/lib/payment-return'
 import { notifyTelegramPaymentError } from '@/lib/telegram-notify'
 import { notifyMaxPaymentError } from '@/lib/max-notify'
 import { randomUUID } from 'crypto'
@@ -234,7 +235,11 @@ export async function POST(request: Request) {
 
     // Optional attribution must never change validation or payment processing.
     const visit = request.headers.get('x-store-visit')
+    const counterId = request.headers.get('x-metrika-client')
+    const metrikaClientId = brandId === 'inner' && !isRobot(request.headers.get('user-agent'))
+      && counterId && /^\d{1,20}$/.test(counterId) ? counterId : undefined
     const order = await orderService.createOrderWithItemsAndShipping({
+      ...(metrikaClientId ? { metrikaClientId } : {}),
       ...(visit && /^v1-[a-f0-9-]{36}$/.test(visit) ? { analyticsVisitId: visit } : {}),
       total,
       deliverySum,
@@ -284,7 +289,7 @@ export async function POST(request: Request) {
 
     if (yookassaCredentials) {
       try {
-        const baseUrl = getBaseUrl()
+        const paymentReturn = await createPaymentReturn(order.id, brandId)
         const vatCodeGoods = parseVatCode(yookassaSettings.yookassa_receipt_vat_code, 1)
         const vatCodeDelivery = parseVatCode(
           yookassaSettings.yookassa_receipt_vat_code_delivery,
@@ -311,18 +316,19 @@ export async function POST(request: Request) {
           orderId: order.id,
           customerEmail: shipping.email.trim(),
           receiptItems: receiptWithDelivery,
-          returnUrl: `${baseUrl}/cart?payment=success`,
+          returnUrl: paymentReturn.returnUrl,
           idempotenceKey: randomUUID(),
           credentials: yookassaCredentials,
         })
         await orderService.updateOrder(order.id, { yookassaPaymentId: paymentId })
         await trackPaymentCreatedBestEffort(checkoutSessionId, paymentId, 'pending')
-        return NextResponse.json(
+        const response = NextResponse.json(
           {
             id: order.id,
             success: true,
             confirmationUrl,
             paymentId,
+            receipt: paymentReturn.receipt,
           },
           {
             headers: {
@@ -330,6 +336,10 @@ export async function POST(request: Request) {
             },
           }
         )
+        if (paymentReturn.receipt && paymentReturn.proof) {
+          response.cookies.set(BROWSER_COOKIE, paymentReturn.proof, returnCookieOptions(paymentReturn.receipt))
+        }
+        return response
       } catch (yooErr) {
         console.error('YooKassa create payment error:', yooErr)
         const errorMessage = yooErr instanceof Error ? yooErr.message : String(yooErr)

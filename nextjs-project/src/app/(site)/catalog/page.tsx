@@ -23,11 +23,8 @@ import { Heading1, Heading2 } from '@/components/ui/responsive-text'
 import { getResolvedBlock } from '@/services/content-block.service'
 import { BreadcrumbJsonLd } from '@/components/site/breadcrumb-json-ld'
 import { CatalogZeroHitReporter } from '@/components/site/catalog-zero-hit-reporter'
-import {
-  buildCatalogListPath,
-  parseCatalogSearchParams,
-} from '@/lib/catalog-list-path'
-import { getCatalogListingRobots } from '@/lib/catalog-listing-robots'
+import { buildCatalogListPath, parseCatalogSearchParams, type CatalogSearchParams } from '@/lib/catalog-list-path'
+import { CATALOG_PAGE_SIZE, getCatalogCanonicalPath, getCatalogListingRobots } from '@/lib/catalog-listing-robots'
 import { groupProductsForListing } from '@/lib/product-grouping'
 import { getServerBrandContext } from '@/lib/brand/brand-server'
 import { getPromotionsCategorySlug, isSprintPowerBrand } from '@/lib/brand/brand-scope'
@@ -43,23 +40,14 @@ export const revalidate = 600
 export const dynamic = 'force-dynamic'
 
 interface CatalogPageProps {
-  searchParams: Promise<{
-    page?: string
-    q?: string
-    minPrice?: string
-    maxPrice?: string
-    brand?: string
-    promo?: string
-    sort?: string
-    view?: string
-  }>
+  searchParams: Promise<CatalogSearchParams>
 }
 
 function getCatalogDescription(siteTitle: string): string {
   if (siteTitle === 'Sprint Power') {
     return 'Каталог Sprint Power: спортивное питание и нутриенты для силы, восстановления и выносливости.'
   }
-  return 'Каталог товаров Inner Health: нутриенты, коллаген, БАДы и специализированное питание. Фильтры по цене и бренду, доставка по России.'
+  return 'Сухие бульоны, пептиды коллагена, функциональные грибы и нутриенты Inner Health. Состав, фасовки, цены и доставка по России.'
 }
 
 export async function generateMetadata({
@@ -68,16 +56,6 @@ export async function generateMetadata({
   const { siteTitle, brandId } = await getServerBrandContext()
   const raw = await searchParams
   const p = parseCatalogSearchParams(raw)
-  const canonicalPath = buildCatalogListPath({
-    page: p.page,
-    q: p.q,
-    minPrice: p.minPrice,
-    maxPrice: p.maxPrice,
-    brands: p.brands,
-    promoOnly: p.promoOnly,
-    sort: p.sort,
-    view: p.view,
-  })
   const matchingTotal = await productService.countCatalogProducts({
     q: p.q,
     brands: p.brands,
@@ -86,8 +64,9 @@ export async function generateMetadata({
     promoOnly: p.promoOnly,
     brandId,
   })
-  const robots = getCatalogListingRobots({ parsed: p, matchingTotal })
-  const titleBase = 'Каталог'
+  const canonicalPath = getCatalogCanonicalPath({ parsed: p, matchingTotal, brandId })
+  const robots = getCatalogListingRobots({ parsed: p, matchingTotal, brandId })
+  const titleBase = brandId === 'inner' ? 'Каталог бульонов, коллагена, грибов и нутриентов' : 'Каталог'
   const title = p.page > 1 ? `${titleBase} — страница ${p.page}` : titleBase
   return {
     title,
@@ -103,12 +82,11 @@ export async function generateMetadata({
   }
 }
 
-const PRODUCTS_PER_PAGE = 24
-
 export default async function CatalogPage({ searchParams }: CatalogPageProps) {
   const { brandId } = await getServerBrandContext()
   const isSprintTheme = isSprintPowerBrand(brandId)
   const sp = await searchParams
+  const parsed = parseCatalogSearchParams(sp)
   const {
     page,
     q,
@@ -118,7 +96,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
     promoOnly,
     sort,
     view,
-  } = parseCatalogSearchParams(sp)
+  } = parsed
 
   const now = new Date()
   const [categories, brandOptions, catalogResult, publicGiftPromotionCount, publicPromotionProductCount] = await Promise.all([
@@ -130,7 +108,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
     ),
     productService.getCatalogProducts({
       page,
-      pageSize: PRODUCTS_PER_PAGE,
+      pageSize: CATALOG_PAGE_SIZE,
       q,
       brands: selectedBrands,
       minPrice,
@@ -175,34 +153,13 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
         ? 'font-script'
         : 'font-display'
 
-  const buildPageHref = (nextPage: number) => {
-    const params = new URLSearchParams()
-    if (nextPage > 1) params.set('page', String(nextPage))
-    if (q) params.set('q', q)
-    if (minPrice != null && !Number.isNaN(minPrice)) params.set('minPrice', String(minPrice))
-    if (maxPrice != null && !Number.isNaN(maxPrice)) params.set('maxPrice', String(maxPrice))
-    if (selectedBrands.length > 0) params.set('brand', selectedBrands.join(','))
-    if (promoOnly) params.set('promo', '1')
-    if (sort !== 'newest') params.set('sort', sort)
-    if (view !== 'grid') params.set('view', view)
-    const query = params.toString()
-    return query ? `/catalog?${query}` : '/catalog'
-  }
+  const buildPageHref = (nextPage: number) => buildCatalogListPath({ ...parsed, page: nextPage })
 
   const breadcrumbItems = [
     { label: 'Главная', href: '/' },
     { label: 'Каталог' },
   ]
-  const catalogCurrentPath = buildCatalogListPath({
-    page,
-    q,
-    minPrice,
-    maxPrice,
-    brands: selectedBrands,
-    promoOnly,
-    sort,
-    view,
-  })
+  const catalogCurrentPath = getCatalogCanonicalPath({ parsed, matchingTotal: catalogResult.total, brandId })
 
   return (
     <section className={isSprintTheme ? 'bg-[#060A14]' : ''}>

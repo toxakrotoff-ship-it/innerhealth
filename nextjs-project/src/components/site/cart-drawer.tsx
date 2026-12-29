@@ -4,12 +4,36 @@ import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useCartStore } from '@/store/cart-store'
+import { logAnalyticsEvent } from '@/lib/analytics/analytics-client'
 import { resolveClientSiteBrandFromWindow } from '@/lib/brand/client-site-brand'
 import { cn } from '@/lib/utils'
+
+function recordDrawerAction(cartAction: 'CART_DRAWER_OPEN' | 'CART_DRAWER_CLOSE' | 'CART_DRAWER_CHECKOUT') {
+  logAnalyticsEvent({
+    type: 'CLICK', path: window.location.pathname,
+    meta: { kind: 'cart_drawer', cartAction },
+  })
+}
 
 export function CartDrawer() {
   const { items, isDrawerOpen, closeDrawer, removeItem, mergeItemDetails } = useCartStore()
   const asideRef = useRef<HTMLElement>(null)
+  const openTracked = useRef(false)
+
+  useEffect(() => {
+    if (openTracked.current === isDrawerOpen) return
+    openTracked.current = isDrawerOpen
+    recordDrawerAction(isDrawerOpen ? 'CART_DRAWER_OPEN' : 'CART_DRAWER_CLOSE')
+  }, [isDrawerOpen])
+
+  function goToCheckout() {
+    // Each opening has exactly one outcome, including navigation before the next render.
+    if (openTracked.current) {
+      openTracked.current = false
+      recordDrawerAction('CART_DRAWER_CHECKOUT')
+    }
+    closeDrawer()
+  }
 
   useEffect(() => {
     if (isDrawerOpen) {
@@ -103,6 +127,7 @@ export function CartDrawer() {
           <button
             type="button"
             onClick={closeDrawer}
+            data-analytics-click="manual"
             className="p-2 rounded-full hover:bg-gray-100 text-gray-600 min-h-[44px] min-w-[44px] flex items-center justify-center"
             aria-label="Закрыть"
           >
@@ -173,7 +198,8 @@ export function CartDrawer() {
             </div>
             <Link
               href="/cart"
-              onClick={closeDrawer}
+              onClick={goToCheckout}
+              data-analytics-click="manual"
               className="flex w-full py-3 px-4 rounded-full bg-action-blue text-gray-800 text-center font-medium hover:bg-action-blue/90 transition-colors min-h-[40px] sm:min-h-[44px] items-center justify-center"
             >
               Оформить заказ

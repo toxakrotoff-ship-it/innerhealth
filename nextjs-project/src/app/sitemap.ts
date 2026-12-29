@@ -5,6 +5,7 @@ import { getPostPath } from '@/lib/post-url'
 import { getBrandSiteUrl } from '@/lib/brand/site-branding'
 import { SPRINT_POWER_PRODUCT_BRAND } from '@/lib/brand/brand-scope'
 import { resolveSiteBrand } from '@/lib/brand/brand-context'
+import { categoryIndexCounts, isCategoryIndexable } from '@/services/category.service'
 
 /** Регенерация sitemap не чаще раза в час — при добавлении товаров/статей/категорий ссылки появятся в течение часа. */
 export const revalidate = 3600
@@ -50,31 +51,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority,
     }))
   )
+  if (requestBrandId === 'inner') {
+    entries.push({ url: `${getBrandSiteUrl('inner')}/b2b`, changeFrequency: 'monthly', priority: 0.6 })
+  }
 
   try {
     const [categories, products, posts, hubs] = await Promise.all([
       prisma.category.findMany({
-        where: {
-          isPublished: true,
-          // Inner promotions use a dynamic listing. Keep parents and hide empty leaves.
-          OR: [
-            { brand: 'sprint-power' },
-            { slug: 'aktsii' },
-            { children: { some: { isPublished: true } } },
-            {
-              products: {
-                some: {
-                  product: {
-                    isDraft: false,
-                    slug: { not: null },
-                    OR: [{ brand: null }, { brand: { not: SPRINT_POWER_PRODUCT_BRAND } }],
-                  },
-                },
-              },
-            },
-          ],
-        },
-        select: { slug: true, updatedAt: true, brand: true },
+        where: { brand: requestBrandId, isPublished: true },
+        select: { slug: true, updatedAt: true, _count: categoryIndexCounts(requestBrandId) },
         orderBy: { sortOrder: 'asc' },
       }),
       prisma.product.findMany({
@@ -97,9 +82,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       const isSprint = id === 'sprint-power'
 
       for (const cat of categories) {
-        const categoryBrand = (cat as { brand?: string | null }).brand ?? 'inner'
-        if ((isSprint && categoryBrand !== 'sprint-power') || (!isSprint && categoryBrand === 'sprint-power'))
-          continue
+        if (!(await isCategoryIndexable(cat.slug, id, cat._count))) continue
         entries.push({
           url: `${baseUrl}/catalog/${cat.slug}`,
           lastModified: cat.updatedAt,

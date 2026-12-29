@@ -81,6 +81,20 @@ describe('applyRedirectIfMatched', () => {
     expect(response?.status).toBe(301)
     expect(response?.headers.get('location')).toBe('https://innerhealth.ru/catalog/collagen')
   })
+
+  it.each([
+    ['innerhealth.ru', 'inner'],
+    ['sprintpower.ru', 'sprint-power'],
+  ])('scopes the internal legacy lookup to %s behind the reverse proxy', async (host, brand) => {
+    const { applyRedirectIfMatched } = await import('./proxy')
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    await applyRedirectIfMatched(new Request('http://app:3000/o_nas', {
+      headers: { 'x-forwarded-host': host, 'x-brand': 'inner' },
+    }))
+    expect(fetchMock).toHaveBeenCalledWith('http://app:3000/api/redirect-check?path=%2Fo_nas', {
+      cache: 'no-store', headers: { 'x-brand': brand },
+    })
+  })
 })
 
 describe('admin brand propagation', () => {

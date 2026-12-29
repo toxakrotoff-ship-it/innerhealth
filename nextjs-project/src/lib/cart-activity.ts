@@ -21,7 +21,8 @@ export const cartActivityActions = [
   'manual_tariff_ready', 'manual_tariff_failed', 'manual_tariff_retry',
   'cdek_map_slow',
   'cdek_widget_mode_change', 'cdek_widget_choose', 'cdek_widget_calculate',
-  'cdek_widget_status', 'checkout_validation_failed', 'checkout_submit_start',
+  'cdek_widget_status', 'checkout_validation_failed', 'checkout_submit_blocked',
+  'checkout_form_hidden', 'checkout_submit_start',
   'checkout_submit_failed', 'checkout_submit_error', 'checkout_submit_success',
   'resolve_city_failed', 'resolve_city_empty', 'resolve_city_error',
   'resolve_city_success', 'config_failed', 'init_failed', 'init_timeout',
@@ -50,15 +51,21 @@ const deliveryReasonLabels = {
 export type DeliveryReason = keyof typeof deliveryReasonLabels
 export const deliveryReasons: Record<string, string> = deliveryReasonLabels
 
+export const checkoutReasons: Record<string, string> = {
+  missing_contact: 'нет имени', invalid_phone: 'некорректный телефон',
+  invalid_email: 'некорректный email', missing_city_code: 'не выбран город',
+  missing_pvz_or_tariff: 'нет ПВЗ или тарифа', missing_door_tariff: 'нет тарифа до двери',
+  missing_door_address: 'не заполнен адрес', privacy_not_accepted: 'нет согласия',
+  missing_ozon_quote: 'нет тарифа Ozon', ozon_quote_expired: 'истёк срок тарифа Ozon',
+}
+
 const stringValues: Record<string, readonly string[]> = {
   deliveryMethod: ['pickup', 'cdek_pvz', 'cdek_door', 'ozon_pvz'],
   previous: ['pickup', 'cdek_pvz', 'cdek_door', 'ozon_pvz'],
   mode: ['map', 'manual'],
   field: ['fullName', 'phone', 'email'],
   trigger: ['manual', 'auto'],
-  reason: [...Object.keys(deliveryReasons), 'missing_contact', 'invalid_phone', 'invalid_email', 'missing_city_code',
-    'missing_pvz_or_tariff', 'missing_door_tariff', 'missing_door_address',
-    'privacy_not_accepted'],
+  reason: [...Object.keys(deliveryReasons), ...Object.keys(checkoutReasons)],
   brandId: ['inner', 'sprint-power'],
   widgetStatus: ['loading', 'ready', 'error'],
 }
@@ -70,7 +77,7 @@ const numericKeys = new Set([
 ])
 const booleanKeys = new Set([
   'local', 'valid', 'accepted', 'success', 'usingSavedAddress', 'hasWidgetTariffSelection',
-  'hasConfirmationUrl', 'hasDoorAddress',
+  'hasConfirmationUrl', 'hasDoorAddress', 'contactReady', 'deliveryReady',
   'isMobile', 'online',
   'canUseSavedAddresses', 'geoDenied', 'isMobileClient', 'shouldBackgroundExpandCountry',
 ])
@@ -83,7 +90,7 @@ export function sanitizeCartActivityData(data: Record<string, unknown> | undefin
       safe[key] = value
     } else if (key === 'productId' && typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value)) {
       safe[key] = value
-    } else if (stringValues[key]?.includes(value as string)) {
+    } else if (Object.hasOwn(stringValues, key) && stringValues[key].includes(value as string)) {
       safe[key] = value as string
     } else if (numericKeys.has(key) && typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1_000_000) {
       safe[key] = value

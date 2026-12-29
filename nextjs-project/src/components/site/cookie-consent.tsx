@@ -12,12 +12,14 @@ export function CookieConsent({ brandId }: { brandId: BrandId }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const accepted = localStorage.getItem(COOKIE_CONSENT_KEY)
-    if (!accepted) setIsVisible(true)
+    try {
+      if (localStorage.getItem(COOKIE_CONSENT_KEY) === 'true') return
+    } catch { /* Storage unavailable, no consent on file. */ }
+    setIsVisible(true)
   }, [])
 
   function handleAccept() {
-    localStorage.setItem(COOKIE_CONSENT_KEY, 'true')
+    try { localStorage.setItem(COOKIE_CONSENT_KEY, 'true') } catch { /* Dismiss only for this mount. */ }
     setIsVisible(false)
   }
 

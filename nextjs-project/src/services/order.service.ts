@@ -706,6 +706,7 @@ export interface CreateOrderShippingParams {
 /** Create order with items and shipping in a transaction. */
 export async function createOrderWithItemsAndShipping(params: {
   analyticsVisitId?: string;
+  metrikaClientId?: string;
   total: number;
   /** Стоимость доставки при оформлении (как в ЮKassa и корзине). */
   deliverySum?: number | null;
@@ -816,6 +817,9 @@ export async function createOrderWithItemsAndShipping(params: {
       data: {
         brand: resolveDbBrand(params.brandId),
         analyticsVisitId: params.analyticsVisitId,
+        ...(params.brandId === 'inner' && params.metrikaClientId
+          ? { storePurchase: { create: { clientId: params.metrikaClientId } } }
+          : {}),
         total: params.total,
         deliverySum:
           params.deliverySum != null && Number.isFinite(params.deliverySum) && params.deliverySum >= 0

@@ -50,7 +50,8 @@ export interface OrderTransitionResult {
  */
 export async function transitionOrderToPaid(
   orderId: string,
-  source: OrderPaymentTransitionSource
+  source: OrderPaymentTransitionSource,
+  capturedAt?: Date
 ): Promise<OrderTransitionResult> {
   const order = await orderService.findOrderForWebhook(orderId)
   if (!order) {
@@ -60,7 +61,7 @@ export async function transitionOrderToPaid(
     return { changed: false, previousStatus: 'paid', status: 'paid' }
   }
 
-  const transition = await markOrderPaidWithOnecEvent(orderId)
+  const transition = await markOrderPaidWithOnecEvent(orderId, undefined, capturedAt)
   if (!transition.changed) return transition
 
   const previousStatus = transition.previousStatus

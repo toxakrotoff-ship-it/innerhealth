@@ -143,7 +143,7 @@ describe('POST /api/webhooks/yookassa', () => {
     vi.mocked(getYookassaPayment).mockResolvedValue({ status: 'succeeded' })
     const response = await POST(makeRequest(PAID_PAYLOAD))
     expect(response.status).toBe(200)
-    expect(transitionOrderToPaid).toHaveBeenCalledWith('order-1', 'webhook')
+    expect(transitionOrderToPaid).toHaveBeenCalledWith('order-1', 'webhook', undefined)
   })
 
   it('returns 200 without transition if payment status is not succeeded yet', async () => {
@@ -181,7 +181,7 @@ describe('POST /api/webhooks/yookassa', () => {
       makeRequest(PAID_PAYLOAD, { 'x-forwarded-for': '2a02:5180:abcd::1' })
     )
     expect(response.status).toBe(200)
-    expect(transitionOrderToPaid).toHaveBeenCalledWith('order-1', 'webhook')
+    expect(transitionOrderToPaid).toHaveBeenCalledWith('order-1', 'webhook', undefined)
   })
 
   it('respects YOOKASSA_IP_FILTER=off and skips IP check', async () => {

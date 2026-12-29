@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { flushCartActivity } from '@/lib/cart-activity-client'
 import { CartPageContent } from './cart-page-content'
 
 interface MockCartLine {
@@ -61,7 +62,10 @@ vi.mock('@/hooks/use-mounted', () => ({
 }))
 
 vi.mock('@/store/cart-store', () => ({
-  useCartStore: (selector: (state: MockCartStoreState) => unknown) => selector(mockCartStoreState),
+  useCartStore: Object.assign(
+    (selector: (state: MockCartStoreState) => unknown) => selector(mockCartStoreState),
+    { getState: () => mockCartStoreState },
+  ),
 }))
 
 vi.mock('@/components/site/cdek-widget', () => ({
@@ -179,6 +183,38 @@ describe('CartPageContent delivery type switch', () => {
     expect(screen.queryByText('Доставка Ozon в пункт выдачи')).not.toBeInTheDocument()
   })
 
+  it('captures disabled submit attempts and a background snapshot without sending form contents', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      const data = path.includes('/ozon-delivery/status') ? { enabled: true }
+        : path.includes('/checkout/session') ? { sessionId: 'test-session' } : {}
+      return { ok: true, json: async () => data }
+    })
+    render(<CartPageContent brandId="inner" />)
+    const ozon = await screen.findByText('Доставка Ozon в пункт выдачи')
+    await act(async () => { fireEvent.click(ozon) })
+    const button = screen.getByText('Оформить заказ')
+    expect(button).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Имя'), { target: { value: 'private-test-name' } })
+    fireEvent.pointerUp(button, { button: 0 })
+    fireEvent.pointerUp(button, { button: 0 })
+    await flushCartActivity()
+    const activity = () => fetchMock.mock.calls
+      .filter(([url]) => String(url).includes('/checkout/session/test-session/activity'))
+      .flatMap(([, request]) => JSON.parse(request.body).events)
+    const blocked = () => activity().filter(event => event.action === 'checkout_submit_blocked')
+    expect(blocked().map(event => event.data.reason)).toEqual(['privacy_not_accepted', 'missing_ozon_quote'])
+    fireEvent.keyDown(screen.getByLabelText('Имя'), { key: 'Enter' })
+    window.dispatchEvent(new Event('pagehide'))
+    await flushCartActivity()
+    expect(blocked()).toHaveLength(2)
+    expect(activity()).toContainEqual(expect.objectContaining({
+      action: 'checkout_form_hidden', data: { accepted: false, deliveryReady: false, contactReady: false, deliveryMethod: 'ozon_pvz' },
+    }))
+    expect(JSON.stringify(activity())).not.toContain('private-test-name')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/orders'))).toBe(false)
+  })
+
   it('requires a fresh Ozon quote, adds its price, and sends the verified point reference', async () => {
     const point = { id: 123, name: 'Пункт Ozon', address: 'Москва, Тверская, 10' }
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
@@ -245,8 +281,8 @@ describe('CartPageContent delivery type switch', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/ozon-delivery/city'))).toBe(false)
   })
 
-  it('renders required name field and keeps it empty by default', () => {
-    render(<CartPageContent pickupAddress="Тестовый адрес" />)
+  it('renders required name field and keeps it empty by default', async () => {
+    await act(async () => { render(<CartPageContent pickupAddress="Тестовый адрес" />) })
 
     const nameInput = screen.getByLabelText('Имя') as HTMLInputElement
     expect(nameInput).toBeInTheDocument()

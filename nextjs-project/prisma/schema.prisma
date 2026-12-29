@@ -374,7 +374,23 @@ model OrderItem {
   giftPromotion   GiftPromotion? @relation(fields: [giftPromotionId], references: [id])
 }
 
+// Separate from public order payloads. The order primary key serializes the two delivery paths.
+model StorePurchase {
+  orderId       String    @id
+  order         Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  clientId      String?
+  confirmedAt   DateTime?
+  capturedAt    DateTime?
+  total         Float?
+  state         String    @default("waiting")
+  claimedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([state, confirmedAt])
+}
+
 model Order {
+  storePurchase       StorePurchase?
   analyticsVisitId    String?
   unfWork             UnfWork?
   id                  String        @id @default(cuid())

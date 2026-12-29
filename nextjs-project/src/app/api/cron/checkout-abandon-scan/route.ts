@@ -1,6 +1,7 @@
 import 'server-only'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { dispatchPurchases } from '@/lib/analytics/purchase-server'
 import {
   DEFAULT_CHECKOUT_ABANDON_TIMEOUT_MINUTES,
   scanAndMarkAbandonedCheckouts,
@@ -57,7 +58,11 @@ export async function POST(request: Request) {
     batchSize: parsed.data.take,
   })
 
-  return NextResponse.json({ ok: true, olderThanMinutes, ...result })
+  const purchases = await dispatchPurchases().catch(() => {
+    console.error('[purchases] worker failed')
+    return { error: true }
+  })
+  return NextResponse.json({ ok: true, olderThanMinutes, ...result, purchases })
 }
 
 export async function GET(request: Request) {

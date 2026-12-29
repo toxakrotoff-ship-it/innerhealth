@@ -2,7 +2,8 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import type { BrandId } from '@/lib/brand/brand'
 import { productBelongsToBrandScope } from '@/lib/brand/brand-scope'
-import { deliveryReasons } from '@/lib/cart-activity'
+import { checkoutReasons, deliveryReasons } from '@/lib/cart-activity'
+import { PAID_ORDER_STATUSES } from '@/lib/order-paid-statuses'
 import { channels } from './visit'
 
 const devices = { mobile: 'Телефон', desktop: 'Компьютер', tablet: 'Планшет' }
@@ -67,7 +68,7 @@ export function checkoutReport(sessions: Session[], brand: BrandId) {
   }
   const stops = new Map<string, number>()
   for (const session of sessions) {
-    const paid = session.order?.brand === brand && !session.order.deletedAt && session.order.status === 'paid'
+    const paid = session.order?.brand === brand && !session.order.deletedAt && PAID_ORDER_STATUSES.some(s => s === session.order?.status)
     if (!paid && session.events.some(e => e.eventType === 'CHECKOUT_STARTED' && (e.metadata as { isBot?: boolean } | null)?.isBot === true)) continue
     const flags = new Set<string>()
     let screen = 'Нет данных'
@@ -87,7 +88,16 @@ export function checkoutReport(sessions: Session[], brand: BrandId) {
         flags.add(stage + ' · ' + deliveryReasons[data.reason] + status)
       }
       if (action === 'page_mounted' && typeof data.isMobile === 'boolean') screen = data.isMobile ? 'До 768 px' : 'От 768 px'
-      if (action === 'checkout_validation_failed' && data.reason === 'missing_pvz_or_tariff') flags.add('СДЭК · не выбран ПВЗ или тариф')
+      if ((action === 'checkout_validation_failed' || action === 'checkout_submit_blocked') &&
+          typeof data.reason === 'string' && Object.hasOwn(checkoutReasons, data.reason)) {
+        const stageLabel = action === 'checkout_submit_blocked' ? 'Отправка недоступна' : 'Проверка формы'
+        flags.add(data.reason === 'missing_pvz_or_tariff' ? 'СДЭК · не выбран ПВЗ или тариф' : stageLabel + ' · ' + checkoutReasons[data.reason])
+      }
+      if (action === 'checkout_form_hidden') {
+        if (data.deliveryReady === false) flags.add('Форма скрыта до выбора доставки')
+        if (data.contactReady === false) flags.add('Форма скрыта до заполнения контактов')
+        if (data.accepted === false) flags.add('Форма скрыта до согласия')
+      }
       if (action === 'checkout_submit_start') submitted = true
       if (Object.hasOwn(signals, action)) flags.add(signals[action])
       if (action === 'ozon_points_loaded' && data.pointsCount === 0) flags.add('Ozon · ПВЗ не найдены')
@@ -139,7 +149,7 @@ export async function salesFunnel(brand: BrandId, from?: Date, to?: Date) {
       orderBy: { occurredAt: 'asc' },
     }),
     prisma.order.findMany({
-      where: { brand, status: 'paid', deletedAt: null, createdAt: period },
+      where: { brand, status: { in: [...PAID_ORDER_STATUSES] }, ycpCheckout: null, deletedAt: null, createdAt: period },
       select: { createdAt: true, analyticsVisitId: true, total: true, items: { where: { isGift: false }, select: { productId: true } } },
     }),
     prisma.product.findMany({ select: { id: true, title: true, brand: true } }),
@@ -151,7 +161,7 @@ export async function salesFunnel(brand: BrandId, from?: Date, to?: Date) {
         events: { orderBy: { createdAt: 'asc' }, where: { eventType: { in: ['CART_INTERACTION', 'CHECKOUT_STARTED'] } }, select: { eventType: true, metadata: true } },
       },
     }),
-    prisma.order.count({ where: { brand, deletedAt: null, createdAt: period } }),
+    prisma.order.count({ where: { brand, ycpCheckout: null, deletedAt: null, createdAt: period } }),
   ])
   const products = new Map(inventory.filter(p => productBelongsToBrandScope(p.brand, brand)).map(p => [p.id, {
     id: p.id, title: p.title, views: 0, unavailable: 0, preorder: 0, carts: 0, checkouts: 0, orders: 0,
