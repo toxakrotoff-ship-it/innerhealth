@@ -1,3 +1,4 @@
+import { isRobot } from '@/lib/analytics/robot'
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { getServerSession } from 'next-auth'
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
       brand,
       userId,
       guestToken: existingGuestToken,
+      ...(isRobot(request.headers.get('user-agent')) ? { isBot: true } : {}),
     })
 
     const response = NextResponse.json(

@@ -33,6 +33,7 @@ export async function aggregateTrafficForDate(date: Date): Promise<void> {
   const pageViewsByPath = await prisma.analyticsEvent.groupBy({
     by: ['brand', 'path'],
     where: {
+      isBot: false,
       occurredAt: { gte: start, lt: end },
       type: 'PAGE_VIEW',
     },
@@ -44,6 +45,7 @@ export async function aggregateTrafficForDate(date: Date): Promise<void> {
   const clicksByPath = await prisma.analyticsEvent.groupBy({
     by: ['brand', 'path'],
     where: {
+      isBot: false,
       occurredAt: { gte: start, lt: end },
       type: 'CLICK',
     },
@@ -61,7 +63,7 @@ export async function aggregateTrafficForDate(date: Date): Promise<void> {
         "path",
         COUNT(DISTINCT COALESCE("sessionId", "anonId", "id"))::bigint AS cnt
       FROM "AnalyticsEvent"
-      WHERE "occurredAt" >= ${start} AND "occurredAt" < ${end}
+      WHERE "isBot" = false AND "occurredAt" >= ${start} AND "occurredAt" < ${end}
         AND type = 'PAGE_VIEW'::"AnalyticsEventType"
       GROUP BY "brand", "path"
     `
@@ -136,7 +138,7 @@ async function upsertDailyDeviceStatsForDay(start: Date, end: Date): Promise<voi
         COALESCE(meta->>'deviceType', 'unknown') AS kind,
         COUNT(*)::bigint AS cnt
       FROM "AnalyticsEvent"
-      WHERE "occurredAt" >= ${start} AND "occurredAt" < ${end}
+      WHERE "isBot" = false AND "occurredAt" >= ${start} AND "occurredAt" < ${end}
         AND type = 'PAGE_VIEW'::"AnalyticsEventType"
       GROUP BY "brand", COALESCE(meta->>'deviceType', 'unknown')
     `

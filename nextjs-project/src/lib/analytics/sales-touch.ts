@@ -28,11 +28,11 @@ export function salesTouches(event: AnalyticsEventInput, brand: BrandId, now: Da
 
 let nextExpiryCheck = 0
 
-export async function recordSalesTouches(events: AnalyticsEventInput[], brand: BrandId) {
+export async function recordSalesTouches(events: AnalyticsEventInput[], brand: BrandId, isBot = false) {
   const now = new Date()
   const data = events.flatMap(event => salesTouches(event, brand, now))
   if (!data.length) return
-  await prisma.salesTouch.createMany({ data })
+  await prisma.salesTouch.createMany({ data: data.map(row => ({ ...row, isBot })) })
   // The aggregate job is optional. Keep the same limit on sites without it.
   if (now.getTime() >= nextExpiryCheck) {
     nextExpiryCheck = now.getTime() + 86400000

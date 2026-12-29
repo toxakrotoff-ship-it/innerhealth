@@ -19,6 +19,7 @@ export interface OzonPvzCityManifest {
   publishedAt: string
   city: string
   cityKey: string
+  suggestions?: string[]
   entry: OzonPvzCityEntry | null
   mapApiKey?: string
 }
@@ -27,5 +28,6 @@ export interface OzonPvzPublication {
   schemaVersion: 1
   brand: BrandId
   publishedAt: string
+  labels?: string[]
   cities: Record<string, OzonPvzCityEntry>
 }

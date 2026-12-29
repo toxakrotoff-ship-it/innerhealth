@@ -1,3 +1,4 @@
+import { isRobot } from './robot'
 import { describe, expect, it, vi } from 'vitest'
 import { checkoutReport } from './sales-funnel'
 import { salesTouches } from './sales-touch'
@@ -7,6 +8,23 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 describe('sales attribution', () => {
+  it('recognizes automated traffic without treating a phone model as a crawler', () => {
+    for (const ua of ['YandexBot/3', 'Googlebot/2', 'HeadlessChrome/135']) expect(isRobot(ua)).toBe(true)
+    for (const ua of [null, 'Android 14 CUBOT/1', 'iPhone Mobile Safari', 'Chrome/135']) expect(isRobot(ua)).toBe(false)
+  })
+  it('excludes robot checkouts, preserves payments and separates local filtering from network time', () => {
+    const sample = { status: 'ACTIVE', currentStep: 'DELIVERY', deliveryMethod: 'ozon_pvz', order: null,
+      events: [{ eventType: 'CHECKOUT_STARTED', metadata: { isBot: true } }] }
+    const report = checkoutReport([sample, { ...sample, order: { brand: 'inner', status: 'paid', deletedAt: null } },
+      { ...sample, events: [
+        { metadata: { action: 'ozon_points_loaded', data: { durationMs: 2, local: true } } },
+        { metadata: { action: 'ozon_points_failed', data: { durationMs: 8000, reason: 'timeout' } } },
+      ] }], 'inner')
+    expect(report.total).toMatchObject({ count: 2, paid: 1 })
+    expect(report.latency.map(row => row.p95)).toEqual([2, 8000])
+    expect(report.observations.get('Ozon · ПВЗ · истекло время ожидания')?.count).toBe(1)
+  })
+
   it('prioritizes campaign tags over referrers and ignores internal navigation', () => {
     const entry = (query: string, ref = 'https://yandex.ru/search?q=test') => channelForEntry(query, ref, 'innerhealth.ru')
     expect(entry('')).toBe('yandex')

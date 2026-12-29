@@ -1,4 +1,5 @@
 import 'server-only'
+import { isRobot } from './robot'
 
 import { type AnalyticsEvent } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -52,6 +53,7 @@ export async function createAnalyticsEvent(
       meta: parsed.meta ?? null,
       ipHash: input.ipHash ?? null,
       userAgent: input.userAgent ?? null,
+      isBot: isRobot(input.userAgent),
     } as AnalyticsEvent
   }
 
@@ -81,6 +83,7 @@ export async function createAnalyticsEvent(
       meta: parsed.meta ?? null,
       ipHash: input.ipHash ?? null,
       userAgent: input.userAgent ?? null,
+      isBot: isRobot(input.userAgent),
     } as AnalyticsEvent
   }
 
@@ -98,6 +101,7 @@ export async function createAnalyticsEvent(
         meta: parsed.meta,
         ipHash: input.ipHash,
         userAgent: input.userAgent,
+        isBot: isRobot(input.userAgent),
       },
     })
 
@@ -120,7 +124,7 @@ export async function createAnalyticsEventsBatch(
     return { insertedCount: 0 }
   }
 
-  const parsedArray = analyticsEventInputArraySchema.parse(inputs)
+  const parsedArray = analyticsEventInputArraySchema.parse(inputs).map((event, i) => ({ ...event, isBot: isRobot(inputs[i].userAgent) }))
 
   const anyPrisma = prisma as unknown as {
     analyticsEvent?: {
@@ -191,8 +195,7 @@ export async function createAnalyticsEventsBatch(
         path: item.path,
         pageTitle: item.pageTitle,
         meta: item.meta,
-        // IP и user agent не включаем в batch для упрощения:
-        // при необходимости можно расширить DTO и схему.
+        isBot: item.isBot,
       })),
       skipDuplicates: true,
     })

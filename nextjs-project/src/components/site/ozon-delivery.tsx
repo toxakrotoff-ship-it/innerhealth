@@ -1,12 +1,13 @@
 'use client'
 
+import { deliveryReasons } from '@/lib/cart-activity'
 import { trackCartActivity } from '@/lib/cart-activity-client'
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BrandId } from '@/lib/brand/brand'
 import { validatePhoneRu } from '@/lib/phone-mask'
 import { cn } from '@/lib/utils'
-import { searchOzonPoints } from '@/lib/ozon-pvz-client'
+import { createCheckoutPointSearch, DeliveryFailure, failureDetails } from '@/lib/ozon-pvz-client'
 import { OzonPointsMap, type OzonMapPoint } from './ozon-points-map'
 import { OzonSearchInput } from './ozon-search-input'
 
@@ -21,6 +22,7 @@ export interface OzonDeliverySelection {
 }
 
 interface OzonDeliveryProps {
+  autoQuoteAllowed?: boolean
   phone: string
   items: Array<{ productId: string; quantity: number }>
   brandId?: BrandId
@@ -38,7 +40,7 @@ export function OzonDelivery(props: OzonDeliveryProps) {
   return <ScopedOzonDelivery key={props.brandId ?? 'default'} {...props} />
 }
 
-function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprintTheme = false, onChange }: OzonDeliveryProps) {
+function ScopedOzonDelivery({ autoQuoteAllowed = false, phone, items, brandId, city, promoCodeId, isSprintTheme = false, onChange }: OzonDeliveryProps) {
   const tabsId = useId()
   const [inputMode, setInputModeState] = useState<'map' | 'manual'>('map')
   const modeStorageKey = `ozon-delivery-input-mode:${brandId ?? 'default'}`
@@ -75,6 +77,9 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
   const [selection, setSelection] = useState<OzonDeliverySelection | null>(null)
   const [calculating, setCalculating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const citySearch = useMemo(createCheckoutPointSearch, [])
+  useEffect(() => citySearch.reset, [citySearch, cityValue])
+  const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchController = useRef<AbortController | null>(null)
   const quoteController = useRef<AbortController | null>(null)
   const cityController = useRef<AbortController | null>(null)
@@ -194,9 +199,10 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
     setSearched(false)
     setPoints([])
     setHasMore(false)
+    const started = Date.now()
     const requestedContext = searchContext
     try {
-      const payload = await searchOzonPoints({ city: requestedCity, query, brandId, suggestCities: cityEdited, view: inputMode === 'map' ? 'map' : 'list', signal: controller.signal })
+      const payload = await citySearch.search({ city: requestedCity, query, brandId, suggestCities: cityEdited, view: inputMode === 'map' ? 'map' : 'list', signal: controller.signal })
       if (controller.signal.aborted || searchContextRef.current !== requestedContext) return
       setPoints(Array.isArray(payload.points) ? payload.points : [])
       setCitySuggestions(payload.cities ?? [])
@@ -206,17 +212,17 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
       setMapApiKey(typeof payload.mapApiKey === 'string' ? payload.mapApiKey : undefined)
       setHasMore(payload.hasMore === true)
       if (!payload.cities?.length || payload.points.length) {
-        trackCartActivity({ scope: 'cart', action: 'ozon_points_loaded', data: { pointsCount: payload.points.length } })
+        trackCartActivity({ scope: 'cart', action: 'ozon_points_loaded', data: { pointsCount: payload.points.length, durationMs: Date.now() - started, local: payload.local } })
       }
       setSearched(true)
     } catch (cause) {
       if (controller.signal.aborted || searchContextRef.current !== requestedContext) return
-      trackCartActivity({ scope: 'cart', action: 'ozon_points_failed' })
+      trackCartActivity({ scope: 'cart', action: 'ozon_points_failed', data: { durationMs: Date.now() - started, ...failureDetails(cause) } })
       setError(cause instanceof Error ? cause.message : 'Не удалось загрузить пункты выдачи Ozon')
     } finally {
       if (!controller.signal.aborted && searchContextRef.current === requestedContext) setSearching(false)
     }
-  }, [brandId, cityValue, cityEdited, cityStorageKey, query, searchContext, inputMode])
+  }, [citySearch, brandId, cityValue, cityEdited, cityStorageKey, query, searchContext, inputMode])
 
   useEffect(() => {
     if (cityValue.trim().length < 2) return
@@ -224,13 +230,23 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
     return () => { if (searchTimer.current) clearTimeout(searchTimer.current); searchController.current?.abort() }
   }, [cityValue, searchPoints])
 
-  async function calculate() {
+  async function calculate(trigger: 'manual' | 'auto' = 'manual') {
+    if (autoTimer.current) clearTimeout(autoTimer.current)
     if (!point || !validatePhoneRu(phone).valid) return
     clearQuote()
     const controller = new AbortController()
     quoteController.current = controller
     const requestedContext = context
-    trackCartActivity({ scope: 'cart', action: 'ozon_quote_start' })
+    const started = Date.now()
+    const timeout = setTimeout(() => {
+      if (controller.signal.aborted || contextRef.current !== requestedContext) return
+      controller.abort()
+      setCalculating(false)
+      trackCartActivity({ scope: 'cart', action: 'ozon_quote_failed', data: { trigger, reason: 'timeout', durationMs: Date.now() - started } })
+      setError('Не удалось рассчитать доставку Ozon')
+    }, 35_000)
+    controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true })
+    trackCartActivity({ scope: 'cart', action: 'ozon_quote_start', data: { trigger } })
     setCalculating(true)
     try {
       const response = await fetch(withBrand('/api/ozon-delivery/quote', brandId), {
@@ -239,29 +255,44 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
         body: JSON.stringify({ items, phone, deliveryPointId: point.id, promoCodeId }),
         signal: controller.signal,
       })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Не удалось рассчитать доставку Ozon')
+      const payload = await response.json().catch(() => null)
+      if (!response.ok) {
+        const code = response.headers.get('X-Delivery-Reason')
+        throw new DeliveryFailure(payload?.error || 'Не удалось рассчитать доставку Ozon',
+          code && Object.hasOwn(deliveryReasons, code) ? code : 'http', response.status)
+      }
       if (controller.signal.aborted || contextRef.current !== requestedContext) return
       if (
-        typeof payload.quoteToken !== 'string' || !payload.quoteToken ||
+        typeof payload?.quoteToken !== 'string' || !payload.quoteToken ||
         !Number.isFinite(payload.deliverySum) || payload.deliverySum < 0 ||
         !Number.isFinite(payload.estimatedDeliveryDays) || payload.estimatedDeliveryDays < 0 ||
         !Number.isFinite(Date.parse(payload.expiresAt)) || Date.parse(payload.expiresAt) <= Date.now() ||
         payload.point?.id !== point.id || typeof payload.point?.address !== 'string'
-      ) throw new Error('Не удалось подтвердить стоимость доставки. Повторите расчёт.')
-      trackCartActivity({ scope: 'cart', action: 'ozon_quote_ready' })
+      ) throw new DeliveryFailure('Не удалось подтвердить стоимость доставки. Повторите расчёт.', 'invalid_response')
+      trackCartActivity({ scope: 'cart', action: 'ozon_quote_ready', data: { trigger, durationMs: Date.now() - started } })
       setSelection(payload as OzonDeliverySelection)
       onChangeRef.current(payload as OzonDeliverySelection)
     } catch (cause) {
       if (controller.signal.aborted || contextRef.current !== requestedContext) return
-      trackCartActivity({ scope: 'cart', action: 'ozon_quote_failed' })
+      trackCartActivity({ scope: 'cart', action: 'ozon_quote_failed', data: { trigger, durationMs: Date.now() - started, ...failureDetails(cause) } })
       setError(cause instanceof Error ? cause.message : 'Не удалось рассчитать доставку Ozon')
     } finally {
+      clearTimeout(timeout)
       if (!controller.signal.aborted && contextRef.current === requestedContext) setCalculating(false)
     }
   }
 
   const phoneValid = validatePhoneRu(phone).valid
+  const autoCalculate = useRef<() => void>(() => {})
+  autoCalculate.current = () => {
+    if (!selection && !calculating) void calculate('auto')
+  }
+  useEffect(() => {
+    if (!point || !phoneValid || !autoQuoteAllowed) return
+    const timer = setTimeout(() => autoCalculate.current(), 600)
+    autoTimer.current = timer
+    return () => clearTimeout(timer)
+  }, [point, phoneValid, autoQuoteAllowed, context])
   useEffect(() => {
     if (!point) return
     trackCartActivity({ scope: 'cart', action: 'ozon_pvz_chosen' })
@@ -339,7 +370,7 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
             onSearch={() => void searchPoints()}
             onSelect={id => {
               const option = points.find(candidate => String(candidate.id) === id)
-              if (option) { clearQuote(); setPoint(option) }
+              if (option && point?.id !== option.id) { clearQuote(); setPoint(option) }
             }}
             onChange={value => {
               clearPoints()
@@ -360,7 +391,7 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
               <p className="text-sm">На карте ПВЗ: {mapPointCount.toLocaleString('ru-RU')}{mapPointCount < points.length ? ` из ${points.length.toLocaleString('ru-RU')} найденных` : ''}.</p>
               <p className="text-sm">На карте показаны найденные пункты, для которых доступны координаты.</p>
               <OzonPointsMap points={points} selectedId={point?.id} apiKey={mapApiKey}
-                onSelect={option => { clearQuote(); setPoint(option) }} />
+                onSelect={option => { if (point?.id !== option.id) { clearQuote(); setPoint(option) } }} />
             </>
           ) : (
             <div role="region" aria-label="Карта пунктов выдачи Ozon" aria-busy={detectingCity || searching}
@@ -380,7 +411,7 @@ function ScopedOzonDelivery({ phone, items, brandId, city, promoCodeId, isSprint
             <ul aria-label="Пункты выдачи Ozon" className="max-h-80 space-y-2 overflow-y-auto lg:max-h-[400px]">
               {points.slice(0, 30).map((option) => (
                 <li key={option.id}>
-                  <button type="button" aria-pressed={point?.id === option.id} onClick={() => { clearQuote(); setPoint(option) }}
+                  <button type="button" aria-pressed={point?.id === option.id} onClick={() => { if (point?.id !== option.id) { clearQuote(); setPoint(option) } }}
                     className={cn('min-h-[44px] w-full rounded-lg border p-3 text-left text-sm',
                       point?.id === option.id ? 'border-action-blue bg-action-blue/10' : isSprintTheme ? 'border-slate-600' : 'border-gray-200')}>
                     <span className="block font-medium">{option.name}</span>

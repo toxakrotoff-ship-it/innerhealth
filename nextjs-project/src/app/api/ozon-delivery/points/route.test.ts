@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ query: vi.fn(), config: vi.fn(), rate: vi.fn(), mapKey: vi.fn() }))
+const mocks = vi.hoisted(() => ({ manifest: vi.fn(), snapshot: vi.fn(), query: vi.fn(), config: vi.fn(), rate: vi.fn(), mapKey: vi.fn() }))
 vi.mock('@/services/settings.service', () => ({ getYandexMapsApiKey: mocks.mapKey }))
+vi.mock('@/lib/ozon-pvz-publication', () => ({ readOzonPvzCityManifest: mocks.manifest, readOzonPvzSnapshot: mocks.snapshot }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: mocks.query } }))
 vi.mock('@/lib/ozon-delivery/config', () => ({ getOzonDeliveryConfig: mocks.config }))
@@ -13,20 +15,35 @@ import { GET } from './route'
 
 beforeEach(() => {
   vi.resetAllMocks(); mocks.rate.mockResolvedValue(null); mocks.config.mockResolvedValue({}); mocks.mapKey.mockResolvedValue(undefined)
+  mocks.manifest.mockResolvedValue(null)
   mocks.query.mockResolvedValue([{ pointId: '123', name: 'Ozon', address: 'Россия, Москва, Тверская, 1' }])
 })
 describe('city-scoped Ozon point search', () => {
   it('suggests complete cities from fresh points of the requested storefront', async () => {
-    mocks.query.mockResolvedValueOnce([{ city: 'Санкт-Петербург' }]).mockResolvedValueOnce([])
+    mocks.manifest.mockResolvedValue({ entry: null, suggestions: ['Санкт-Петербург'] })
     const response = await GET(new Request('https://site/api/ozon-delivery/points?city=Санкт&suggestCities=true&brand=sprint-power'))
     expect(await response.json()).toMatchObject({ cities: ['Санкт-Петербург'], points: [] })
-    const sql = mocks.query.mock.calls[0][0]
-    expect(sql.values).toContain('sprint-power')
-    expect(sql.values.some((value: unknown) => value instanceof Date)).toBe(true)
-    expect(sql.text).toContain('regexp_match')
-    expect(sql.text).toContain('city !~*')
-    expect(sql.text).toContain('LIMIT 12')
-    expect(sql.text).not.toContain('Санкт')
+    expect(mocks.manifest).toHaveBeenCalledWith('sprint-power', 'Санкт', true)
+    expect(mocks.query).not.toHaveBeenCalled()
+  })
+  it('filters the published city for existing storefront clients without SQL', async () => {
+    const raw = JSON.stringify([{ id: 1, name: 'A', address: 'Москва, Тверская, 10' }, { id: 2, name: 'B', address: 'Москва, Мира, 2' }])
+    const version = createHash('sha256').update(raw).digest('hex')
+    mocks.manifest.mockResolvedValue({ brand: 'inner', entry: { totalCount: 2, path: '/api/ozon-pvz/cities/inner/' + version + '/key.json' }, cityKey: 'key', suggestions: ['Москва'] })
+    mocks.snapshot.mockResolvedValue(raw)
+    const response = await GET(new Request('https://site/api/ozon-delivery/points?city=Москва&query=Тверская&suggestCities=true&view=map'))
+    expect(await response.json()).toMatchObject({ cities: ['Москва'], points: [{ id: 1 }] })
+    expect(mocks.query).not.toHaveBeenCalled()
+  })
+  it.each(['unreadable', 'truncated', 'wrong hash'])('uses the database for a %s snapshot', async failure => {
+    const raw = failure === 'truncated' ? '[{' : '[{"id":999,"address":"test","name":"test"}]'
+    const version = createHash('sha256').update(failure === 'wrong hash' ? 'different' : raw).digest('hex')
+    mocks.manifest.mockResolvedValue({ brand: 'inner', entry: { totalCount: 1, path: '/api/ozon-pvz/cities/inner/' + version + '/key.json' }, cityKey: 'key', suggestions: ['Москва'] })
+    if (failure === 'unreadable') mocks.snapshot.mockRejectedValue(new Error('EIO'))
+    else mocks.snapshot.mockResolvedValue(raw)
+    const response = await GET(new Request('https://site/api/ozon-delivery/points?city=Москва&suggestCities=true'))
+    expect(await response.json()).toMatchObject({ cities: ['Москва'], points: [{ id: 123 }] })
+    expect(mocks.query).toHaveBeenCalledTimes(1)
   })
   it('accepts a street and house separated by commas or address labels', async () => {
     await GET(new Request('https://site/api/ozon-delivery/points?city=Москва&query=ул.%20Твёрская,д.10'))
@@ -82,10 +99,10 @@ describe('city-scoped Ozon point search', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
   it('keeps city suggestions available while loading all exact-city points for the map', async () => {
-    mocks.query.mockResolvedValueOnce([{ city: 'Санкт-Петербург' }]).mockResolvedValueOnce([])
+    mocks.manifest.mockResolvedValue({ entry: null, suggestions: ['Санкт-Петербург'] })
     const response = await GET(new Request('https://site/api/ozon-delivery/points?city=Санкт&view=map&suggestCities=true'))
     expect(await response.json()).toMatchObject({ cities: ['Санкт-Петербург'], points: [], hasMore: false })
-    expect(mocks.query.mock.calls[1][0].text).not.toContain('LIMIT')
+    expect(mocks.query).not.toHaveBeenCalled()
   })
   it.each(['?view=map&query=Тверская', '?view=map&city=Россия', '?view=map&city=Московская%20область', '?view=map&city=Москва,Казань', '?view=unknown&city=Москва'])('requires one locality for a full map and rejects invalid views (%s)', async query => {
     expect((await GET(new Request(`https://site/api/ozon-delivery/points${query}`))).status).toBe(400)

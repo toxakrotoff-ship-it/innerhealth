@@ -55,10 +55,14 @@ async function resolveOwnedSession(
  * При логине гостя с активной гостевой сессией — переиспользует её, не плодит вторую.
  */
 export async function startCheckout(params: {
+  isBot?: boolean
   brand: BrandId
   userId?: string | null
   guestToken?: string | null
 }): Promise<{ session: CheckoutSession; guestToken: string | null }> {
+  const recordStart = (id: string) => params.isBot
+    ? checkoutSessionService.createEvent(id, 'CHECKOUT_STARTED', 'CART', { isBot: true })
+    : checkoutSessionService.createEvent(id, 'CHECKOUT_STARTED', 'CART')
   const userId = params.userId ?? null
 
   if (userId) {
@@ -84,7 +88,7 @@ export async function startCheckout(params: {
     }
 
     const created = await checkoutSessionService.createSession({ brand: params.brand, userId })
-    await checkoutSessionService.createEvent(created.id, 'CHECKOUT_STARTED', 'CART')
+    await recordStart(created.id)
     return { session: created, guestToken: null }
   }
 
@@ -101,7 +105,7 @@ export async function startCheckout(params: {
 
   const guestToken = generateGuestToken()
   const created = await checkoutSessionService.createSession({ brand: params.brand, guestToken })
-  await checkoutSessionService.createEvent(created.id, 'CHECKOUT_STARTED', 'CART')
+  await recordStart(created.id)
   return { session: created, guestToken }
 }
 

@@ -1,8 +1,18 @@
+import { deliveryReasons } from '@/lib/cart-activity'
 import type { BrandId } from '@/lib/brand/brand'
 import { CDN_URL } from '@/lib/cdn'
 import { normalizeOzonPvzCity } from '@/lib/ozon-pvz-city'
 import { ozonAddressSearchWords, ozonCitySearchName } from '@/lib/ozon-delivery/search'
 import type { OzonPublicPoint, OzonPvzCityManifest } from '@/lib/ozon-pvz-types'
+
+export class DeliveryFailure extends Error {
+  constructor(message: string, readonly reason: string, readonly status?: number) { super(message) }
+}
+
+export function failureDetails(error: unknown) {
+  if (error instanceof DeliveryFailure) return { reason: error.reason, status: error.status }
+  return { reason: error instanceof SyntaxError ? 'invalid_response' : 'network' }
+}
 
 const FRESH_MS = 48 * 60 * 60 * 1000
 const CLOCK_TOLERANCE_MS = 5 * 60 * 1000
@@ -84,7 +94,7 @@ async function fetchJson(url: string, options: {
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       controller.abort()
-      reject(new Error('Не удалось дождаться ответа сервиса пунктов выдачи Ozon'))
+      reject(new DeliveryFailure('Не удалось дождаться ответа сервиса пунктов выдачи Ozon', 'timeout'))
     }, options.timeoutMs ?? 3000)
   })
   try {
@@ -97,9 +107,11 @@ async function fetchJson(url: string, options: {
         if (!response.ok) {
           if (options.originErrors) {
             const body = await response.json().catch(() => null)
-            if (record(body) && typeof body.error === 'string') throw new Error(body.error)
+            const reason = response.headers.get('X-Delivery-Reason')
+            if (record(body) && typeof body.error === 'string') throw new DeliveryFailure(body.error,
+              reason && Object.hasOwn(deliveryReasons, reason) ? reason : 'http', response.status)
           }
-          throw new Error('Не удалось загрузить пункты выдачи Ozon')
+          throw new DeliveryFailure('Не удалось загрузить пункты выдачи Ozon', 'http', response.status)
         }
         if (options.expectedHash) {
           const bytes = await response.arrayBuffer()
@@ -121,7 +133,7 @@ async function fetchJson(url: string, options: {
 
 function searchUrl(path: string, options: SearchOptions, includeQuery: boolean): string {
   const params = new URLSearchParams({ city: options.city.trim() })
-  if (includeQuery && options.suggestCities) params.set('suggestCities', 'true')
+  if (options.suggestCities) params.set('suggestCities', 'true')
   if (includeQuery && options.view === 'map') params.set('view', 'map')
   if (includeQuery && options.query?.trim()) params.set('query', options.query.trim())
   if (options.brandId) params.set('brand', options.brandId)
@@ -135,7 +147,7 @@ async function originSearch(options: SearchOptions): Promise<OzonPointSearchResu
   })
   checkCancelled(options.signal)
   if (!record(data) || !Array.isArray(data.points) || !data.points.every(validPoint)) {
-    throw new Error('Не удалось загрузить пункты выдачи Ozon')
+    throw new DeliveryFailure('Не удалось загрузить пункты выдачи Ozon', 'invalid_response')
   }
   return {
     ...(Array.isArray(data.cities) ? { cities: data.cities.filter((city): city is string => typeof city === 'string' && city.length >= 2 && city.length <= 100) } : {}),
@@ -148,11 +160,17 @@ async function originSearch(options: SearchOptions): Promise<OzonPointSearchResu
 /** Revalidate the release pointer on every search; immutable city versions can be reused locally. */
 export async function searchOzonPoints(options: SearchOptions): Promise<OzonPointSearchResult> {
   checkCancelled(options.signal)
-  if (options.suggestCities) return originSearch(options)
   options = { ...options, city: ozonCitySearchName(options.city) }
   if (!CDN_URL) return originSearch(options)
   try {
     const manifest = await fetchJson(searchUrl('/api/ozon-pvz/manifest', options, false), { signal: options.signal, noStore: true })
+    const cities = options.suggestCities && record(manifest) && Array.isArray(manifest.suggestions)
+      ? manifest.suggestions.filter((name): name is string => typeof name === 'string' && name.length <= 100).slice(0, 12) : undefined
+    if (options.suggestCities && !cities) return originSearch(options)
+    if (cities && record(manifest) && manifest.schemaVersion === 1 && manifest.entry === null &&
+        manifest.brand === options.brandId && fresh(manifest.publishedAt) && manifest.city === normalizeOzonPvzCity(options.city)) {
+      return { cities, points: [], hasMore: false }
+    }
     if (!validManifest(manifest, options)) throw new Error('Ozon city snapshot is not available')
     const path = manifest.entry!.path
     let points = snapshots.get(path)
@@ -171,16 +189,55 @@ export async function searchOzonPoints(options: SearchOptions): Promise<OzonPoin
     snapshots.set(path, points)
     if (snapshots.size > SNAPSHOT_CACHE_LIMIT) snapshots.delete(snapshots.keys().next().value!)
     checkCancelled(options.signal)
-    const words = ozonAddressSearchWords(options.query ?? '')
-    const matches = words.length ? points.filter(point => {
-      const address = point.address.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е')
-      return words.every(word => address.includes(word))
-    }) : points
-    return { points: options.view === 'map' ? matches : matches.slice(0, 30), hasMore: options.view === 'map' ? false : matches.length > 30,
+    return filterPoints({ points, hasMore: false, ...(cities ? { cities } : {}),
       ...(typeof manifest.mapApiKey === 'string' ? { mapApiKey: manifest.mapApiKey } : {}),
-    }
+    }, options)
   } catch {
     checkCancelled(options.signal)
     return originSearch(options)
   }
+}
+
+function filterPoints(city: OzonPointSearchResult, options: SearchOptions) {
+  const words = ozonAddressSearchWords(options.query ?? '')
+  const matches = words.length ? city.points.filter(point => {
+    const address = point.address.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е')
+    return words.every(word => address.includes(word))
+  }) : city.points
+  return { ...city, points: options.view === 'map' ? matches : matches.slice(0, 30),
+    hasMore: options.view !== 'map' && matches.length > 30 }
+}
+
+// Only the active city lives here. A street edit cancels its own result, not the shared download.
+export function createCheckoutPointSearch() {
+  let active: {
+    key: string; until: number; suggestions: boolean; ready: boolean
+    controller: AbortController; load: Promise<OzonPointSearchResult>
+  } | undefined
+  function reset() {
+    active?.controller.abort()
+    active = undefined
+  }
+  async function search(options: SearchOptions) {
+    checkCancelled(options.signal)
+    const key = JSON.stringify([options.brandId, normalizeOzonPvzCity(options.city)])
+    if (active && (active.key !== key || active.until <= Date.now() || (options.suggestCities && !active.suggestions))) reset()
+    const local = active?.ready ?? false
+    if (!active) {
+      const controller = new AbortController()
+      const load = searchOzonPoints({ ...options, query: '', view: 'map', signal: controller.signal })
+        .catch(error => { if (active?.controller === controller) active = undefined; throw error })
+      active = { key, until: Date.now() + 60_000, controller, load, suggestions: !!options.suggestCities, ready: false }
+    }
+    const request = active
+    const city = await request.load
+    checkCancelled(request.controller.signal)
+    request.ready = true
+    checkCancelled(options.signal)
+    const result = filterPoints(city, options)
+    // Once an exact city has points, an empty street match must not prompt another city selection.
+    if (!options.suggestCities || (city.points.length && !result.points.length)) delete result.cities
+    return { ...result, local }
+  }
+  return { search, reset }
 }

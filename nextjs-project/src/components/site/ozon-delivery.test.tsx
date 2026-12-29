@@ -12,7 +12,7 @@ const quote = {
   quoteToken: 'quote-123', deliverySum: 250, estimatedDeliveryDays: 3,
   expiresAt: new Date(Date.now() + 60_000).toISOString(), point,
 }
-const baseProps = { phone: '+7 (999) 123-45-67', items: [{ productId: 'p1', quantity: 1 }], brandId: 'inner' as const, city: 'Москва' }
+const baseProps = { autoQuoteAllowed: true, phone: '+7 (999) 123-45-67', items: [{ productId: 'p1', quantity: 1 }], brandId: 'inner' as const, city: 'Москва' }
 
 async function choosePoint() {
   fireEvent.click(await screen.findByText('Пункт Ozon'))
@@ -159,7 +159,7 @@ describe('Ozon pickup delivery', () => {
     expect(screen.getByText(point.address).closest('button')).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('Город доставки Ozon')).toHaveValue('Москва')
     expect(onChange).toHaveBeenCalledTimes(changeCount)
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('completes a partial city and loads its points after keyboard selection', async () => {
@@ -288,10 +288,10 @@ describe('Ozon pickup delivery', () => {
     expect(onChange).toHaveBeenCalledTimes(confirmedCalls)
     const views = fetchMock.mock.calls.filter(([url]) => String(url).includes('/points?'))
       .map(([url]) => new URL(String(url), 'https://site').searchParams.get('view'))
-    expect(views).toEqual(['map', null, 'map'])
+    expect(views).toEqual(['map'])
   })
 
-  it('ignores a late full-map search after switching to the bounded list', async () => {
+  it('reuses a late full-map search after switching to the bounded list', async () => {
     localStorage.removeItem('ozon-delivery-input-mode:inner')
     let finishMap!: (response: Response) => void
     const points = Array.from({ length: 80 }, (_, index) => ({ ...point, id: index + 1, name: `Пункт ${index + 1}` }))
@@ -302,24 +302,50 @@ describe('Ozon pickup delivery', () => {
     render(<OzonDelivery {...baseProps} onChange={vi.fn()} />)
     await waitFor(() => expect(finishMap).toBeTypeOf('function'))
     fireEvent.click(screen.getByText('Заполнить вручную'))
-    const list = await screen.findByLabelText('Пункты выдачи Ozon')
-    expect(list.children).toHaveLength(30)
     await act(async () => finishMap(new Response(JSON.stringify({ points, hasMore: false }))))
+    const list = await screen.findByLabelText('Пункты выдачи Ozon')
     expect(list.children).toHaveLength(30)
     expect(screen.queryByText('Пункт 80')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Карта пунктов выдачи Ozon')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for permission before automatic calculation and does not loop after a failure', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ points: [point] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Ошибка расчёта' }), { status: 400 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<OzonDelivery {...baseProps} autoQuoteAllowed={false} onChange={vi.fn()} />)
+    await choosePoint()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 680)) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    rerender(<OzonDelivery {...baseProps} onChange={vi.fn()} />)
+    await screen.findByText('Ошибка расчёта')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 680)) })
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('searches without contact data and quotes only after the customer requests calculation', async () => {
+  it('quotes once when the phone becomes valid after point selection', async () => {
+    const fetchMock = mockApi()
+    const onChange = vi.fn()
+    const { rerender } = render(<OzonDelivery {...baseProps} phone="" onChange={onChange} />)
+    await choosePoint()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    rerender(<OzonDelivery {...baseProps} onChange={onChange} />)
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(quote))
+    rerender(<OzonDelivery {...baseProps} items={[...baseProps.items]} onChange={onChange} />)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 680)) })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('searches without contact data and allows immediate manual calculation', async () => {
     const fetchMock = mockApi()
     const onChange = vi.fn()
     render(<OzonDelivery {...baseProps} promoCodeId="promo-1" onChange={onChange} />)
     await choosePoint()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [searchUrl, searchOptions] = fetchMock.mock.calls[0]
-    expect(searchUrl).toBe('/api/ozon-delivery/points?city=%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B0&brand=inner')
+    expect(searchUrl).toBe('/api/ozon-delivery/points?city=%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B0&view=map&brand=inner')
     expect(searchOptions).not.toHaveProperty('body')
     fireEvent.click(screen.getByText('Рассчитать доставку Ozon'))
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(quote))
@@ -436,13 +462,14 @@ describe('Ozon pickup delivery', () => {
     await screen.findByText('Пункт Ozon')
     const url = new URL(String(fetchMock.mock.lastCall![0]), 'https://example.com')
     expect(url.searchParams.get('city')).toBe('Москва')
-    expect(url.searchParams.get('query')).toBe('Тверская, 10')
+    expect(url.searchParams.has('query')).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(url.searchParams.get('brand')).toBe('inner')
   })
 
   it('loads the detected city when checkout and remembered city are absent', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
-      String(input).includes('/city') ? { city: 'Казань' } : { points: [point], hasMore: true },
+      String(input).includes('/city') ? { city: 'Казань' } : { points: [point, ...Array.from({ length: 30 }, (_, i) => ({ ...point, id: i + 1, name: String(i) }))] },
     )))
     vi.stubGlobal('fetch', fetchMock)
     render(<OzonDelivery {...baseProps} city={undefined} onChange={vi.fn()} />)

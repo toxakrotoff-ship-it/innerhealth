@@ -2,6 +2,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import type { BrandId } from '@/lib/brand/brand'
 import { productBelongsToBrandScope } from '@/lib/brand/brand-scope'
+import { deliveryReasons } from '@/lib/cart-activity'
 import { channels } from './visit'
 
 const devices = { mobile: 'Телефон', desktop: 'Компьютер', tablet: 'Планшет' }
@@ -50,7 +51,7 @@ const signals: Record<string, string> = {
 type Session = {
   status: string; currentStep: string; deliveryMethod: string | null
   order: { status: string; deletedAt: Date | null; brand: string } | null
-  events: { metadata: unknown }[]
+  events: { eventType?: string; metadata: unknown }[]
 }
 
 export function checkoutReport(sessions: Session[], brand: BrandId) {
@@ -59,8 +60,15 @@ export function checkoutReport(sessions: Session[], brand: BrandId) {
   const methods = new Map<string, ReturnType<typeof summary>>()
   const screens = new Map<string, ReturnType<typeof summary>>()
   const observations = new Map<string, ReturnType<typeof summary>>()
+  const timings = new Map<string, number[]>()
+  const stages: Record<string, string> = {
+    ozon_points: 'Ozon · ПВЗ', ozon_quote: 'Ozon · тариф',
+    manual_points: 'СДЭК · ПВЗ', manual_tariff: 'СДЭК · тариф',
+  }
   const stops = new Map<string, number>()
   for (const session of sessions) {
+    const paid = session.order?.brand === brand && !session.order.deletedAt && session.order.status === 'paid'
+    if (!paid && session.events.some(e => e.eventType === 'CHECKOUT_STARTED' && (e.metadata as { isBot?: boolean } | null)?.isBot === true)) continue
     const flags = new Set<string>()
     let screen = 'Нет данных'
     let submitted = false
@@ -69,6 +77,15 @@ export function checkoutReport(sessions: Session[], brand: BrandId) {
       const action = meta?.action
       if (!action) continue
       const data = meta.data ?? {}
+      const stage = stages[action.replace(/_(failed|loaded|ready)$/, '')]
+      if (stage && typeof data.durationMs === 'number' && data.durationMs >= 0 && data.durationMs <= 1_000_000) {
+        const kind = data.local ? ' · локально' : data.trigger === 'auto' ? ' · авто' : data.trigger === 'manual' ? ' · вручную' : ''
+        bucket(timings, stage + kind, (): number[] => []).push(data.durationMs)
+      }
+      if (stage && action.endsWith('_failed') && typeof data.reason === 'string' && Object.hasOwn(deliveryReasons, data.reason)) {
+        const status = typeof data.status === 'number' && data.status >= 400 ? ' ' + data.status : ''
+        flags.add(stage + ' · ' + deliveryReasons[data.reason] + status)
+      }
       if (action === 'page_mounted' && typeof data.isMobile === 'boolean') screen = data.isMobile ? 'До 768 px' : 'От 768 px'
       if (action === 'checkout_validation_failed' && data.reason === 'missing_pvz_or_tariff') flags.add('СДЭК · не выбран ПВЗ или тариф')
       if (action === 'checkout_submit_start') submitted = true
@@ -79,7 +96,6 @@ export function checkoutReport(sessions: Session[], brand: BrandId) {
       if (action === 'cdek_widget_calculate' && data.officeCount === 0 && data.doorCount === 0) flags.add('СДЭК · карта без тарифов')
       if (action === 'manual_pvz_chosen' || (action === 'cdek_widget_choose' && data.deliveryMethod === 'cdek_pvz')) flags.add('СДЭК · выбран ПВЗ')
     }
-    const paid = session.order?.brand === brand && !session.order.deletedAt && session.order.status === 'paid'
     const abandoned = !paid && session.status === 'ABANDONED'
     if (abandoned) {
       const step = label({ CART: 'Корзина', CONTACT: 'Контакты', DELIVERY: 'Доставка', CONFIRMATION: 'Подтверждение', PAYMENT_CREATED: 'Оплата', PAYMENT_REDIRECT: 'Оплата', PAYMENT_PROCESSING: 'Оплата', PAYMENT_INITIALIZATION: 'Оплата', ORDER_CREATED: 'Заказ создан' }, session.currentStep)
@@ -95,7 +111,12 @@ export function checkoutReport(sessions: Session[], brand: BrandId) {
       if (abandoned) row.abandoned++
     }
   }
-  return { total, stops, methods, observations, screens }
+  const latency = Array.from(timings, ([stage, values]) => {
+    values.sort((a, b) => a - b)
+    const percentile = (p: number) => values[Math.ceil(values.length * p) - 1]
+    return { stage, count: values.length, median: percentile(0.5), p95: percentile(0.95) }
+  })
+  return { total, stops, methods, observations, screens, latency }
 }
 
 function skuVisit() {
@@ -127,7 +148,7 @@ export async function salesFunnel(brand: BrandId, from?: Date, to?: Date) {
       select: {
         status: true, currentStep: true, deliveryMethod: true,
         order: { select: { status: true, deletedAt: true, brand: true } },
-        events: { where: { eventType: 'CART_INTERACTION' }, select: { metadata: true } },
+        events: { orderBy: { createdAt: 'asc' }, where: { eventType: { in: ['CART_INTERACTION', 'CHECKOUT_STARTED'] } }, select: { eventType: true, metadata: true } },
       },
     }),
     prisma.order.count({ where: { brand, deletedAt: null, createdAt: period } }),
@@ -137,7 +158,18 @@ export async function salesFunnel(brand: BrandId, from?: Date, to?: Date) {
     min: Infinity, max: 0, converted: 0,
   }]))
   const visits = new Map<string, ReturnType<typeof newVisit>>()
+  const robots = new Set(events.filter(event => event.isBot).map(event => event.visit))
+  const robotSources = new Map<string, number>()
+  const countedRobots = new Set<string>()
   for (const event of events) {
+    if (robots.has(event.visit)) {
+      if (!countedRobots.has(event.visit)) {
+        const source = label(channels, event.channel)
+        robotSources.set(source, (robotSources.get(source) ?? 0) + 1)
+        countedRobots.add(event.visit)
+      }
+      continue
+    }
     const visit = bucket(visits, event.visit, () => newVisit(label(channels, event.channel), label(devices, event.device)))
     const id = event.productId
     if (event.step === 'CHECKOUT_START') {
@@ -208,7 +240,7 @@ export async function salesFunnel(brand: BrandId, from?: Date, to?: Date) {
     }
   }
   return {
-    first: events[0]?.occurredAt, total, sources, platforms, afterCart, paidAfterCart,
+    first: events.find(event => !robots.has(event.visit))?.occurredAt, robots: robots.size, robotSources, total, sources, platforms, afterCart, paidAfterCart,
     created, paid: orders.length, revenue, checkout: checkoutReport(sessions, brand),
     products: [...products.values()].filter(p => p.views || p.carts || p.checkouts || p.orders)
       .sort((a, b) => b.orders - a.orders || b.carts - a.carts || b.views - a.views),

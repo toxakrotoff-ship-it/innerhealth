@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
@@ -6,9 +7,27 @@ import { resolveBrandOrDefaultFromRequest } from '@/lib/brand/brand-request'
 import { getOzonDeliveryConfig } from '@/lib/ozon-delivery/config'
 import { ozonErrorResponse, ozonRateLimit } from '@/lib/ozon-delivery/http'
 import { OzonCheckoutError } from '@/lib/ozon-delivery/parcel'
-import { ozonAddressSearchWords, ozonCityAddressPattern, ozonCitySearchName, ozonCitySuggestionPattern, ozonNonLocalityPattern } from '@/lib/ozon-delivery/search'
+import { ozonAddressSearchWords, ozonCityAddressPattern, ozonCitySearchName } from '@/lib/ozon-delivery/search'
+import { readOzonPvzCityManifest, readOzonPvzSnapshot } from '@/lib/ozon-pvz-publication'
+import type { OzonPublicPoint, OzonPvzCityManifest } from '@/lib/ozon-pvz-types'
 import { getYandexMapsApiKey } from '@/services/settings.service'
 import { normalizeOzonPvzCity, ozonPvzAddressCities } from '@/lib/ozon-pvz-city'
+
+async function publishedPoints(manifest: OzonPvzCityManifest): Promise<OzonPublicPoint[] | null> {
+  if (!manifest.entry) return manifest.suggestions ? [] : null
+  try {
+    const version = manifest.entry.path.split('/')[5]
+    const raw = await readOzonPvzSnapshot(manifest.brand, version, manifest.cityKey + '.json')
+    if (!raw || createHash('sha256').update(raw).digest('hex') !== version) return null
+    const points = JSON.parse(raw)
+    if (!Array.isArray(points) || points.length !== manifest.entry.totalCount ||
+        !points.every(p => Number.isSafeInteger(p?.id) && p.id > 0 && typeof p.address === 'string' && typeof p.name === 'string')) return null
+    return points
+  } catch {
+    // A missing or damaged snapshot must not disable the live database fallback.
+    return null
+  }
+}
 
 export async function GET(request: Request) {
   const limited = await ozonRateLimit(request)
@@ -34,28 +53,31 @@ export async function GET(request: Request) {
     const brand = resolveBrandOrDefaultFromRequest(request)
     if (!await getOzonDeliveryConfig(brand)) throw new OzonCheckoutError('Доставка Ozon пока не подключена', 503)
     const freshConditions = [Prisma.sql`"brand" = ${brand}`, Prisma.sql`"syncedAt" >= ${new Date(Date.now() - 48 * 3600000)}`]
+    const mapView = parsed.data.view === 'map'
+    const words = ozonAddressSearchWords(parsed.data.query || '')
+    const citiesRequested = !!parsed.data.suggestCities
     let cities: string[] | undefined
-    if (parsed.data.suggestCities && parsed.data.city) {
-      // Use the active storefront's existing pickup cache, without another provider or API key.
-      const suggestions = await prisma.$queryRaw<Array<{ city: string }>>(Prisma.sql`
-        SELECT DISTINCT city FROM (
-          SELECT trim(parts[1]) AS city
-          FROM "OzonDeliveryPointCache"
-          CROSS JOIN LATERAL regexp_matches(address, ${ozonCitySuggestionPattern(parsed.data.city)}, 'gi') AS locality(parts)
-          WHERE ${Prisma.join(freshConditions, ' AND ')}
-        ) AS localities
-        WHERE length(city) BETWEEN 2 AND 100 AND city !~* ${ozonNonLocalityPattern}
-        ORDER BY city LIMIT 12
-      `)
-      cities = suggestions.map(row => row.city)
+    if (parsed.data.city) {
+      // Also serve older storefront clients and the no-CDN fallback from published files.
+      const manifest = await readOzonPvzCityManifest(brand, parsed.data.city, citiesRequested).catch(() => null)
+      cities = manifest?.suggestions
+      const points = manifest ? await publishedPoints(manifest) : null
+      if (points) {
+        const matches = words.length ? points.filter(p => {
+          const address = p.address.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е')
+          return words.every(word => address.includes(word))
+        }) : points
+        const mapApiKey = matches.length ? await getYandexMapsApiKey({ brandId: brand }).catch(() => undefined) : undefined
+        return NextResponse.json({ points: mapView ? matches : matches.slice(0, 30),
+          hasMore: !mapView && matches.length > 30, mapApiKey, cities }, { headers: { 'Cache-Control': 'no-store' } })
+      }
     }
     const conditions = [...freshConditions]
     if (parsed.data.city) conditions.push(Prisma.sql`address ~* ${ozonCityAddressPattern(parsed.data.city)}`)
-    for (const word of ozonAddressSearchWords(parsed.data.query || '')) {
+    for (const word of words) {
       const escaped = word.replace(/[\\%_]/g, '\\$&')
       conditions.push(Prisma.sql`translate(lower(address), 'ё', 'е') ILIKE ${`%${escaped}%`}`)
     }
-    const mapView = parsed.data.view === 'map'
     const points = await prisma.$queryRaw<Array<{ pointId: string; name: string; address: string; latitude: number | null; longitude: number | null }>>(Prisma.sql`
       SELECT "pointId", name, address, latitude, longitude FROM "OzonDeliveryPointCache"
       WHERE ${Prisma.join(conditions, ' AND ')} ORDER BY address, "pointId" ${mapView ? Prisma.empty : Prisma.sql`LIMIT 31`}

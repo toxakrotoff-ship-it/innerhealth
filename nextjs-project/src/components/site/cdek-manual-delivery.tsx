@@ -238,9 +238,11 @@ export function CdekManualDelivery({
     if (deliveryMethod !== 'cdek_pvz' || cityCode == null) return
     const controller = new AbortController()
     setPointsLoading(true)
+    const started = Date.now()
     let lastStatus: number | null = null
 
     async function fetchPoints(params: string) {
+      lastStatus = null
       const res = await fetch(`/api/cdek/deliverypoints?cityCode=${cityCode}${params}${brandQuery(brandId)}`, {
         signal: controller.signal,
       })
@@ -249,7 +251,8 @@ export function CdekManualDelivery({
         | { deliveryPoints?: CdekPvzOption[]; source?: string; error?: string }
         | null
       if (!res.ok) throw new Error(res.status === 500 ? 'Сервис СДЭК временно недоступен, попробуйте позже' : (data?.error ?? 'Не удалось загрузить пункты выдачи'))
-      return { list: Array.isArray(data?.deliveryPoints) ? data.deliveryPoints : [], source: data?.source }
+      if (!Array.isArray(data?.deliveryPoints)) throw new Error('Не удалось загрузить пункты выдачи')
+      return { list: data.deliveryPoints, source: data.source }
     }
 
     void (async () => {
@@ -258,13 +261,13 @@ export function CdekManualDelivery({
         const cached = await fetchPoints(`&all=1&size=${PVZ_PAGE_SIZE}&page=0`)
         if (cached.source === 'cache') {
           setPoints(cached.list)
-          logCartDebug({ scope: 'cart', event: 'manual_points_loaded', data: { cityCode, pointsCount: cached.list.length } })
+          logCartDebug({ scope: 'cart', event: 'manual_points_loaded', data: { durationMs: Date.now() - started, cityCode, pointsCount: cached.list.length } })
           return
         }
         all.push(...cached.list)
         setPoints([...all])
         if (cached.list.length < PVZ_PAGE_SIZE) {
-          logCartDebug({ scope: 'cart', event: 'manual_points_loaded', data: { cityCode, pointsCount: all.length } })
+          logCartDebug({ scope: 'cart', event: 'manual_points_loaded', data: { durationMs: Date.now() - started, cityCode, pointsCount: all.length } })
           return
         }
         // Живой режим: страницы строго по одной — параллельные всплески СДЭК режет антибот-защитой (403).
@@ -274,10 +277,10 @@ export function CdekManualDelivery({
           setPoints([...all])
           if (list.length < PVZ_PAGE_SIZE) break
         }
-        logCartDebug({ scope: 'cart', event: 'manual_points_loaded', data: { cityCode, pointsCount: all.length } })
+        logCartDebug({ scope: 'cart', event: 'manual_points_loaded', data: { durationMs: Date.now() - started, cityCode, pointsCount: all.length } })
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') return
-        logCartDebug({ scope: 'cart', event: 'manual_points_failed', level: 'warn', data: { cityCode, status: lastStatus } })
+        logCartDebug({ scope: 'cart', event: 'manual_points_failed', level: 'warn', data: { durationMs: Date.now() - started, reason: !lastStatus ? 'network' : lastStatus >= 400 ? 'http' : 'invalid_response', cityCode, status: lastStatus } })
         // Уже загруженные пункты остаются доступными; ошибку показываем только если нет ничего.
         if (all.length === 0) {
           setPointsError(e instanceof Error ? e.message : 'Не удалось загрузить пункты выдачи')
@@ -303,6 +306,7 @@ export function CdekManualDelivery({
     if (cityCode == null || itemsPayload.length === 0) return
     const controller = new AbortController()
     setTariffLoading(true)
+    const started = Date.now()
     let lastStatus: number | null = null
     void (async () => {
       try {
@@ -321,7 +325,8 @@ export function CdekManualDelivery({
           | { tariffs?: CdekTariffSummary[]; error?: string }
           | null
         if (!res.ok) throw new Error(json?.error ?? 'Ошибка расчёта доставки СДЭК')
-        const match = (json?.tariffs ?? []).find((t) => t.tariffCode === REQUIRED_TARIFF[deliveryMethod])
+        if (!Array.isArray(json?.tariffs)) throw new SyntaxError('Ошибка расчёта доставки СДЭК')
+        const match = json.tariffs.find((t) => t.tariffCode === REQUIRED_TARIFF[deliveryMethod])
         if (!match) {
           throw new Error(
             deliveryMethod === 'cdek_pvz'
@@ -330,13 +335,14 @@ export function CdekManualDelivery({
           )
         }
         setPendingTariff(match)
-        logCartDebug({ scope: 'cart', event: 'manual_tariff_ready', data: { cityCode, deliveryMethod, tariffCode: match.tariffCode, deliverySum: match.deliverySum } })
+        logCartDebug({ scope: 'cart', event: 'manual_tariff_ready', data: { durationMs: Date.now() - started, cityCode, deliveryMethod, tariffCode: match.tariffCode, deliverySum: match.deliverySum } })
         if (deliveryMethod === 'cdek_door' && selectedCity) {
           onDoorReady({ city: selectedCity, tariff: match })
         }
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') return
-        logCartDebug({ scope: 'cart', event: 'manual_tariff_failed', level: 'warn', data: { cityCode, deliveryMethod, status: lastStatus } })
+        logCartDebug({ scope: 'cart', event: 'manual_tariff_failed', level: 'warn', data: { durationMs: Date.now() - started, cityCode, deliveryMethod, status: lastStatus,
+          reason: !lastStatus ? 'network' : lastStatus >= 400 ? 'http' : e instanceof SyntaxError ? 'invalid_response' : 'no_tariff' } })
         setTariffError(e instanceof Error ? e.message : 'Ошибка расчёта доставки СДЭК')
       } finally {
         if (!controller.signal.aborted) setTariffLoading(false)

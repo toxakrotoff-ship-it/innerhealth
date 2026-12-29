@@ -37,25 +37,39 @@ export interface CartActivityEvent {
   data?: Record<string, unknown>
 }
 
+const deliveryReasonLabels = {
+  timeout: 'истекло время ожидания', network: 'ошибка сети', http: 'ошибка сервиса',
+  invalid_response: 'некорректный ответ', no_tariff: 'нет подходящего тарифа',
+  point_unavailable: 'ПВЗ недоступен или устарел', recipient_unavailable: 'Ozon отклонил доставку по телефону',
+  parcel_limits: 'превышены габариты посылки', missing_dimensions: 'нет веса или габаритов',
+  invalid_cart: 'некорректная корзина', item_unavailable: 'товар или подарок недоступен',
+  delivery_config: 'ошибка настроек доставки', rate_limit: 'превышен лимит запросов',
+  redirect: 'ошибка перенаправления', antibot: 'сервис заблокировал запрос', insufficient_scope: 'недостаточно прав API',
+}
+
+export type DeliveryReason = keyof typeof deliveryReasonLabels
+export const deliveryReasons: Record<string, string> = deliveryReasonLabels
+
 const stringValues: Record<string, readonly string[]> = {
   deliveryMethod: ['pickup', 'cdek_pvz', 'cdek_door', 'ozon_pvz'],
   previous: ['pickup', 'cdek_pvz', 'cdek_door', 'ozon_pvz'],
   mode: ['map', 'manual'],
   field: ['fullName', 'phone', 'email'],
-  reason: ['missing_contact', 'invalid_phone', 'invalid_email', 'missing_city_code',
+  trigger: ['manual', 'auto'],
+  reason: [...Object.keys(deliveryReasons), 'missing_contact', 'invalid_phone', 'invalid_email', 'missing_city_code',
     'missing_pvz_or_tariff', 'missing_door_tariff', 'missing_door_address',
     'privacy_not_accepted'],
   brandId: ['inner', 'sprint-power'],
   widgetStatus: ['loading', 'ready', 'error'],
 }
 const numericKeys = new Set([
-  'itemsCount', 'quantity', 'previousQuantity', 'cityCode', 'tariffCode',
+  'durationMs', 'itemsCount', 'quantity', 'previousQuantity', 'cityCode', 'tariffCode',
   'pvzTariffCode', 'doorTariffCode', 'deliverySum', 'status', 'pointsCount',
   'officeCount', 'doorCount',
   'viewportWidth', 'initGeneration', 'fallbackCityCode', 'geoRegionCode',
 ])
 const booleanKeys = new Set([
-  'valid', 'accepted', 'success', 'usingSavedAddress', 'hasWidgetTariffSelection',
+  'local', 'valid', 'accepted', 'success', 'usingSavedAddress', 'hasWidgetTariffSelection',
   'hasConfirmationUrl', 'hasDoorAddress',
   'isMobile', 'online',
   'canUseSavedAddresses', 'geoDenied', 'isMobileClient', 'shouldBackgroundExpandCountry',

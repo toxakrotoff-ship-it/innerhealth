@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (city.length < 2 || city.length > 100) return NextResponse.json({ error: 'Укажите город' }, { status: 400, headers })
   try {
     const brand = resolveBrandOrDefaultFromRequest(request)
-    const manifest = await readOzonPvzCityManifest(brand, city)
+    const manifest = await readOzonPvzCityManifest(brand, city, new URL(request.url).searchParams.get('suggestCities') === 'true')
     const mapApiKey = await getYandexMapsApiKey({ brandId: brand }).catch(() => undefined)
     return NextResponse.json({ ...manifest, mapApiKey }, { headers })
   } catch { return NextResponse.json({ error: 'Ozon point publication unavailable' }, { status: 503, headers }) }

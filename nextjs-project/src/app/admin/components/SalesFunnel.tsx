@@ -53,6 +53,10 @@ export function SalesFunnel({ report }: { report: Report }) {
         Заказы по дате создания, включая доставку. Оплата подтверждена в базе.
         Связано с визитами {total.paidOrders} из {report.paid}. Даты по Москве.
       </p>
+      {!!report.robots && <details>
+        <summary className="cursor-pointer text-sm">Исключено визитов роботов по User-Agent · {report.robots}</summary>
+        <Table columns={['Канал входа', 'Визиты роботов']} rows={[...report.robotSources]} />
+      </details>}
       {report.first ? <>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {stages.map(([title, count], index) => {
@@ -91,6 +95,11 @@ export function SalesFunnel({ report }: { report: Report }) {
           Для брошенных указан последний шаг. Ошибки и ожидание могут встречаться и у тех, кто в итоге оплатил.</p>
         {!!checkout.screens.size && <Diagnostics title="Ширина экрана" data={checkout.screens} />}
         {!!checkout.methods.size && <Diagnostics title="Последний способ" data={checkout.methods} />}
+        {!!checkout.latency.length && <details>
+          <summary className="cursor-pointer py-2 text-sm font-medium">Время ответа доставки с учётом ошибок</summary>
+          <Table columns={['Этап', 'Замеры', 'Медиана, мс', '95-й процентиль, мс']}
+            rows={checkout.latency.map(r => [r.stage, r.count, r.median, r.p95])} />
+        </details>}
         {!!checkout.observations.size && <details>
           <summary className="cursor-pointer py-2 text-sm font-medium">Карта, выбор ПВЗ, тарифы и ошибки · {checkout.observations.size}</summary>
           <Diagnostics title="Событие в сессии" data={checkout.observations} />

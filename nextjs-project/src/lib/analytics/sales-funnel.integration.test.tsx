@@ -28,6 +28,15 @@ describe.skipIf(!process.env.DATABASE_URL?.startsWith('postgresql://localhost/ih
       ]),
     }))
     expect(result.status).toBe(200)
+    const bot = visit()
+    for (const batch of [[event(bot, 'PAGE_VIEW', 1)], [event(bot, 'PRODUCT_VIEW', 2), event(bot, 'CART_ADD', 3)]]) {
+      const response = await POST(new Request('https://innerhealth.ru/api/analytics/events', {
+        method: 'POST', headers: { host: 'innerhealth.ru', 'user-agent': 'Mozilla/5.0 HeadlessChrome/135' },
+        body: JSON.stringify(batch),
+      }))
+      expect(response.status).toBe(200)
+    }
+    expect(await prisma.analyticsEvent.count({ where: { sessionId: bot, isBot: true } })).toBe(3)
     const order = await prisma.order.create({ data: {
       total: 24, brand: 'inner', analyticsVisitId: a, status: 'pending',
       items: { create: [{ productId, quantity: 2, price: 12 }] },
@@ -40,7 +49,7 @@ describe.skipIf(!process.env.DATABASE_URL?.startsWith('postgresql://localhost/ih
     expect((await salesFunnel('inner')).total.paid).toBe(0)
     await prisma.order.update({ where: { id: order.id }, data: { status: 'paid' } })
     const report = await salesFunnel('inner')
-    expect(report).toMatchObject({ paid: 2, revenue: 64, afterCart: 1, paidAfterCart: 1,
+    expect(report).toMatchObject({ robots: 1, paid: 2, revenue: 64, afterCart: 1, paidAfterCart: 1,
       total: { visits: 2, views: 1, carts: 2, checkouts: 2, paid: 1, paidOrders: 1, revenue: 24 },
       products: [{ orders: 1, views: 1, converted: 1, unavailable: 1, min: 24, max: 24, checkouts: 2 }],
     })

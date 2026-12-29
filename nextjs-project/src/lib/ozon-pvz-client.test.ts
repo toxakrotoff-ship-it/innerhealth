@@ -114,7 +114,39 @@ describe('Ozon city snapshots client', () => {
     expect(url.searchParams.get('view')).toBe('map')
   })
 
+  it('shares one in-flight snapshot while the customer types another street', async () => {
+    const { createCheckoutPointSearch } = await import('./ozon-pvz-client')
+    const search = createCheckoutPointSearch()
+    const snapshot = release([point], { suggestions: [city] })
+    fetchMock.mockResolvedValueOnce(json(snapshot.manifest)).mockResolvedValueOnce(new Response(snapshot.text))
+    const options = { city, brandId: 'inner' as const, suggestCities: true }
+    const controller = new AbortController()
+    const first = search.search({ ...options, signal: controller.signal })
+    controller.abort()
+    const next = search.search({ ...options, query: 'Тверская' })
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(next).resolves.toMatchObject({ cities: [city], points: [point], local: false })
+    const empty = await search.search({ ...options, query: 'Арбат' })
+    expect(empty).toMatchObject({ points: [], local: true })
+    expect(empty.cities).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('reuses the exact same city when the customer confirms the suggestion without a CDN', async () => {
+    config.cdn = ''
+    const { createCheckoutPointSearch } = await import('./ozon-pvz-client')
+    const search = createCheckoutPointSearch()
+    const options = { city, brandId: 'inner' as const }
+    fetchMock.mockResolvedValueOnce(json({ points: [point], cities: [city] }))
+    await expect(search.search({ ...options, suggestCities: true })).resolves.toMatchObject({ cities: [city], local: false })
+    const confirmed = await search.search({ ...options, suggestCities: false })
+    expect(confirmed).toMatchObject({ points: [point], local: true })
+    expect(confirmed.cities).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('preserves map view during city suggestions and keeps list results bounded', async () => {
+    config.cdn = ''
     const points = Array.from({ length: 45 }, (_, index) => ({ ...point, id: index + 1 }))
     fetchMock.mockResolvedValueOnce(json({ points, cities: [city], hasMore: true }))
       .mockResolvedValueOnce(json({ points, cities: [city], hasMore: true }))
@@ -136,6 +168,7 @@ describe('Ozon city snapshots client', () => {
   })
 
   it('keeps city suggestions on the origin API without downloading a city snapshot', async () => {
+    config.cdn = ''
     fetchMock.mockResolvedValueOnce(json({ points: [], cities: ['Москва', 'Московский'], mapApiKey: 'public-key' }))
     await expect(searchOzonPoints({ city: 'Моск', brandId: 'inner', suggestCities: true })).resolves.toEqual({
       points: [], hasMore: false, cities: ['Москва', 'Московский'], mapApiKey: 'public-key',

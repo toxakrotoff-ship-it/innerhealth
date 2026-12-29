@@ -1,3 +1,4 @@
+import { deliveryReasons } from '@/lib/cart-activity'
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
@@ -162,6 +163,7 @@ function cartActivityText(metadata: unknown): string | null {
     pickup: 'самовывоз из офиса', cdek_pvz: 'СДЭК ПВЗ', cdek_door: 'СДЭК до двери',
   }
   const reasonLabels: Record<string, string> = {
+    ...deliveryReasons,
     missing_contact: 'нет имени', invalid_phone: 'некорректный телефон',
     invalid_email: 'некорректный email', missing_city_code: 'не выбран город',
     missing_pvz_or_tariff: 'нет ПВЗ или тарифа', missing_door_tariff: 'нет тарифа до двери',
@@ -177,6 +179,8 @@ function cartActivityText(metadata: unknown): string | null {
     typeof data.deliverySum === 'number' ? `${data.deliverySum} ₽` : null,
     typeof data.pointsCount === 'number' ? `${data.pointsCount} ПВЗ` : null,
     typeof data.field === 'string' ? `поле ${data.field}` : null,
+    typeof data.durationMs === 'number' ? String(data.durationMs) + ' мс' : null,
+    data.local ? 'локально' : data.trigger === 'auto' ? 'авто' : data.trigger === 'manual' ? 'вручную' : null,
     typeof data.status === 'number' ? `HTTP ${data.status}` : null,
     typeof data.valid === 'boolean' ? (data.valid ? 'корректно' : 'ошибка') : null,
   ].filter(Boolean)

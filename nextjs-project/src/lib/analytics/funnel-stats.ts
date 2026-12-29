@@ -58,7 +58,7 @@ export async function fetchDistinctFunnelCounts(params: {
           END
         )::bigint AS cnt
       FROM "AnalyticsEvent"
-      WHERE type = ANY(ARRAY[
+      WHERE "isBot" = false AND type = ANY(ARRAY[
         'PAGE_VIEW'::"AnalyticsEventType",
         'CART_ADD'::"AnalyticsEventType",
         'CHECKOUT_START'::"AnalyticsEventType",

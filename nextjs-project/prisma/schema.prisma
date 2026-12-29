@@ -1352,6 +1352,7 @@ model Redirect {
 
 /// Narrow attribution history, independent of raw click-log retention.
 model SalesTouch {
+  isBot        Boolean  @default(false)
   id           String   @id @default(cuid())
   brand        String
   visit        String
@@ -1368,6 +1369,7 @@ model SalesTouch {
 }
 
 model AnalyticsEvent {
+  isBot      Boolean            @default(false)
   id         String             @id @default(cuid())
   brand      String             @default("inner")
   occurredAt DateTime           @default(now())

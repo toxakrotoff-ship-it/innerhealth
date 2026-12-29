@@ -31,6 +31,30 @@ afterEach(async () => {
 })
 
 describe('Ozon public city publication', () => {
+  it('uses the storefront directory without scanning points and refreshes it after publication', async () => {
+    mocks.rows.mockResolvedValueOnce([row('1', 'г. Королёв')])
+    await publishOzonPvzCities('inner')
+    expect((await readOzonPvzCityManifest('inner', 'короле', true)).suggestions).toEqual(['Королёв'])
+    expect(mocks.rows).toHaveBeenCalledTimes(1)
+    const legacy = await publishOzonPvzCities('inner')
+    delete legacy.labels
+    await fs.writeFile(path.join(mocks.root, 'public/uploads/ozon-pvz/inner/manifest.json'), JSON.stringify(legacy))
+    mocks.rows.mockResolvedValue([{ address: '123456, Россия, Москва, улица Тестовая, 1' }])
+    const matches = await Promise.all(['Мос', 'Моск', 'Москв'].map(prefix => readOzonPvzCityManifest('inner', prefix, true)))
+    expect(matches.map(m => m.suggestions)).toEqual([['Москва'], ['Москва'], ['Москва']])
+    expect((await readOzonPvzCityManifest('inner', 'Кор', true)).suggestions).toEqual([])
+    expect(mocks.rows).toHaveBeenCalledTimes(3)
+  })
+  it('matches a spaced city prefix and resolves the hyphenated snapshot on full input', async () => {
+    mocks.rows.mockResolvedValueOnce([row('1', 'Ростов-на-Дону')])
+    await publishOzonPvzCities('inner')
+    const partial = await readOzonPvzCityManifest('inner', 'ростов на', true)
+    expect(partial.suggestions).toEqual(['Ростов-на-Дону'])
+    expect(partial.entry).toBeNull()
+    const complete = await readOzonPvzCityManifest('inner', 'Ростов на Дону', true)
+    expect(complete.cityKey).toBe(hash('ростов-на-дону'))
+    expect(complete.entry?.totalCount).toBe(1)
+  })
   it('publishes coordinates with the snapshot and supplies the current storefront map key through the uncached manifest', async () => {
     mocks.rows.mockResolvedValue([{ ...row(), latitude: 55.75, longitude: 37.61 }])
     await publishOzonPvzCities('inner')

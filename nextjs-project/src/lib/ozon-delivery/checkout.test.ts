@@ -52,6 +52,16 @@ describe('Ozon checkout quotes', () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
+  it('separates unavailable points, recipients and tariffs with the same HTTP status', async () => {
+    mocks.pointFindUnique.mockResolvedValueOnce(null);
+    mocks.checkClient.mockResolvedValueOnce({ can_be_delivered: false });
+    mocks.checkout.mockResolvedValueOnce({ results: [] });
+    for (const reason of ['point_unavailable', 'recipient_unavailable', 'no_tariff']) {
+      await expect(quoteOzonDelivery(input, 'inner')).rejects.toMatchObject({ status: 400, reason });
+    }
+    expect(mocks.quoteCreate).not.toHaveBeenCalled();
+  });
+
   it('quotes trusted product and gift dimensions, includes insurance, and stores the provider cutoff', async () => {
     mocks.gifts.mockResolvedValue([{ giftProductId: 'gift-1', giftPromotionId: 'promotion-1', quantity: 1 }]);
     mocks.productFindMany.mockResolvedValueOnce([product]).mockResolvedValueOnce([gift]);

@@ -32,7 +32,7 @@ describe('Ozon daily refresh operations', () => {
         docker: `#!/bin/bash\nprintf '%s ' "$@" > '${marker}'\ncat > '${join(dir, 'stdin')}'\nexit ${mode === 1 ? 1 : 0}\n`,
       })) { writeFileSync(join(dir, name), source); chmodSync(join(dir, name), 0o755) }
       const result = spawnSync('bash', [resolve('deploy/ops/ozon-points-sync.sh')], {
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_DIR: dir, OZON_POINTS_SYNC_LOCK_FILE: join(dir, 'lock') }, encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_DIR: dir, PVZ_PUBLICATION_LOCK_FILE: join(dir, 'publication.lock'), OZON_POINTS_SYNC_LOCK_FILE: join(dir, 'lock') }, encoding: 'utf8',
       })
       expect(result.status).toBe(mode === 1 ? 1 : 0)
       if (mode !== 2) {

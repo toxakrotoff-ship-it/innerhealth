@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isRobot } from '@/lib/analytics/robot'
 import { recordSalesTouches } from '@/lib/analytics/sales-touch'
 import crypto from 'crypto'
 import {
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
       )
     }
 
-    await recordSalesTouches(events, requestBrand)
+    await recordSalesTouches(events, requestBrand, isRobot(userAgent))
     if (events.length === 1) {
       const [input] = events
       await createAnalyticsEvent({

@@ -177,6 +177,7 @@ async function getSummary(
     const [deviceDesktop, deviceMobile, deviceTablet, totalPageViews] = await Promise.all([
       anyPrisma.analyticsEvent.count({
         where: {
+          isBot: false,
           type: 'PAGE_VIEW',
           brand: activeBrand,
           occurredAt: dateWhere,
@@ -188,6 +189,7 @@ async function getSummary(
       }),
       anyPrisma.analyticsEvent.count({
         where: {
+          isBot: false,
           type: 'PAGE_VIEW',
           brand: activeBrand,
           occurredAt: dateWhere,
@@ -199,6 +201,7 @@ async function getSummary(
       }),
       anyPrisma.analyticsEvent.count({
         where: {
+          isBot: false,
           type: 'PAGE_VIEW',
           brand: activeBrand,
           occurredAt: dateWhere,
@@ -210,6 +213,7 @@ async function getSummary(
       }),
       anyPrisma.analyticsEvent.count({
         where: {
+          isBot: false,
           type: 'PAGE_VIEW',
           brand: activeBrand,
           occurredAt: dateWhere,
@@ -270,6 +274,7 @@ async function getSummary(
       needTrafficTotalFallback
         ? anyPrisma.analyticsEvent.count({
             where: {
+              isBot: false,
               type: 'PAGE_VIEW',
               brand: activeBrand,
               occurredAt: dateWhere,
@@ -279,6 +284,7 @@ async function getSummary(
       needTrafficTotalFallback
         ? anyPrisma.analyticsEvent.count({
             where: {
+              isBot: false,
               type: 'CLICK',
               brand: activeBrand,
               occurredAt: dateWhere,
@@ -289,6 +295,7 @@ async function getSummary(
         ? anyPrisma.analyticsEvent.groupBy({
             by: ['path'],
             where: {
+              isBot: false,
               type: 'PAGE_VIEW',
               brand: activeBrand,
               occurredAt: dateWhere,
@@ -300,6 +307,7 @@ async function getSummary(
         ? anyPrisma.analyticsEvent.groupBy({
             by: ['path'],
             where: {
+              isBot: false,
               type: 'CLICK',
               brand: activeBrand,
               occurredAt: dateWhere,
@@ -316,7 +324,7 @@ async function getSummary(
         Prisma.sql`
           SELECT COUNT(DISTINCT COALESCE("sessionId", "anonId", "id"))::bigint AS cnt
           FROM "AnalyticsEvent"
-          WHERE type = 'PAGE_VIEW'::"AnalyticsEventType"
+          WHERE "isBot" = false AND type = 'PAGE_VIEW'::"AnalyticsEventType"
             AND "brand" = ${activeBrand}
             ${dateWhere ? Prisma.sql`AND "occurredAt" >= ${dateWhere.gte} AND "occurredAt" <= ${dateWhere.lte}` : Prisma.empty}
         `
