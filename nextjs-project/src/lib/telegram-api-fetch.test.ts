@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { parseTelegramSocksProxyUrl, telegramApiFetch } from '@/lib/telegram-api-fetch';
 
-const { socks, direct, upgrade, configureSocks } = vi.hoisted(() => ({
+const { socks, direct, upgrade, configureSocks, configureDirect } = vi.hoisted(() => ({
   socks: vi.fn<buildConnector.connector>(),
   direct: vi.fn<buildConnector.connector>(),
   upgrade: vi.fn<buildConnector.connector>(),
   configureSocks: vi.fn(),
+  configureDirect: vi.fn(),
 }));
 
 vi.mock('fetch-socks', () => ({ socksConnector: configureSocks.mockReturnValue(socks) }));
@@ -16,7 +17,11 @@ vi.mock('undici', () => ({
   Agent: class {
     constructor(readonly options: { connect: buildConnector.connector }) {}
   },
-  buildConnector: (opts: { autoSelectFamily?: boolean }) => opts.autoSelectFamily ? direct : upgrade,
+  buildConnector: (opts: { autoSelectFamily?: boolean }) => {
+    if (!opts.autoSelectFamily) return upgrade;
+    configureDirect(opts);
+    return direct;
+  },
 }));
 
 describe('parseTelegramSocksProxyUrl', () => {
@@ -102,6 +107,30 @@ describe('Telegram transport', () => {
     expect(socks).not.toHaveBeenCalled();
   });
 
+  it.each(['direct', 'socks', 'fallback'])('isolates sequential long polling from other requests (%s)', async mode => {
+    if (mode === 'direct') {
+      vi.stubEnv('TELEGRAM_SOCKS_PROXY_URL', undefined);
+      vi.stubEnv('TELEGRAM_PROXY_SOCKS_URL', undefined);
+    }
+    vi.stubEnv('TELEGRAM_SOCKS_DIRECT_FALLBACK', mode === 'fallback' ? '1' : '0');
+    request.mockImplementation(async () => new Response('ok'));
+    const polling = url.replace('sendMessage', 'getUpdates');
+    await telegramApiFetch(polling + '?offset=0&timeout=30');
+    await telegramApiFetch(new Request(polling + '?offset=23&timeout=30'));
+    await telegramApiFetch(url, post);
+    await telegramApiFetch(url.replace('sendMessage', 'getMe'));
+    await telegramApiFetch(polling, post);
+    const [first, next, send, me, otherPost] = request.mock.calls.map(([, init]) =>
+      (init as { dispatcher: { options: { connections?: number } } }).dispatcher
+    );
+    expect(first).toBe(next);
+    expect(first.options.connections).toBe(1);
+    expect(send).not.toBe(first);
+    expect(send.options.connections).toBeUndefined();
+    expect(me).toBe(send);
+    expect(otherPost).toBe(send);
+  });
+
   it('fails closed without logging malformed proxy credentials', async () => {
     vi.stubEnv('TELEGRAM_SOCKS_PROXY_URL', 'socks5://user:fake_password@example.test:bad_port');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -140,6 +169,11 @@ describe('Telegram transport', () => {
     if (flag === '1') await sent;
     else await expect(sent).rejects.toThrow('Telegram API request failed');
     expect(configureSocks).toHaveBeenCalledExactlyOnceWith(expect.anything(), { timeout });
+    if (flag === '1') {
+      expect(configureDirect).toHaveBeenCalledExactlyOnceWith({
+        timeout: 1_000, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 500,
+      });
+    }
     expect(direct).toHaveBeenCalledTimes(Number(flag));
     expect(request).toHaveBeenCalledOnce();
   });
@@ -171,11 +205,13 @@ describe('Telegram transport', () => {
     }
   );
 
-  it('reconnects before the first HTTP byte after a direct TCP timeout', async () => {
-    const error = Object.assign(new Error('connect timeout'), { code: 'ETIMEDOUT' });
-    direct.mockImplementationOnce((_opts, done) => done(error, null));
+  it.each(['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'])('can connect on the seventh attempt after %s', async code => {
+    const error = Object.assign(new Error('connect timeout'), { code });
+    for (let attempt = 0; attempt < 6; attempt++) {
+      direct.mockImplementationOnce((_opts, done) => done(error, null));
+    }
     await telegramApiFetch(url, post);
-    expect(direct).toHaveBeenCalledTimes(2);
+    expect(direct).toHaveBeenCalledTimes(7);
     expect(request).toHaveBeenCalledOnce();
     expect(respond).toHaveBeenCalledOnce();
   });
@@ -184,7 +220,16 @@ describe('Telegram transport', () => {
     const error = Object.assign(new Error('connect timeout'), { code: 'UND_ERR_CONNECT_TIMEOUT' });
     direct.mockImplementation((_opts, done) => done(error, null));
     await expect(telegramApiFetch(url, post)).rejects.toThrow('Telegram API request failed');
-    expect(direct).toHaveBeenCalledTimes(3);
+    expect(direct).toHaveBeenCalledTimes(7);
+    expect(request).toHaveBeenCalledOnce();
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it.each(['ECONNRESET', 'CERT_HAS_EXPIRED', 'UND_ERR_SOCKET'])('does not retry a direct %s failure', async code => {
+    const error = Object.assign(new Error('connection failed'), { code });
+    direct.mockImplementationOnce((_opts, done) => done(error, null));
+    await expect(telegramApiFetch(url, post)).rejects.toThrow('Telegram API request failed');
+    expect(direct).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledOnce();
     expect(respond).not.toHaveBeenCalled();
   });

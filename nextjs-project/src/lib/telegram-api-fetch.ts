@@ -63,9 +63,10 @@ export function parseTelegramSocksProxyUrl(raw: string): {
   return null;
 }
 
-let socksDispatcherCached: Agent | undefined;
-let fallbackDispatcherCached: Agent | undefined;
-let defaultAgentCached: Agent | undefined;
+type Agents = { socks?: Agent; fallback?: Agent; direct?: Agent };
+const apiAgents: Agents = {};
+const pollingAgents: Agents = {};
+const MAX_DIRECT_ATTEMPTS = 7;
 
 function proxyUnavailable(error: Error): boolean {
   // socks wraps the original network error and preserves its message, not its code.
@@ -75,13 +76,18 @@ function proxyUnavailable(error: Error): boolean {
     || /^Socks5 proxy rejected connection - (?:ConnectionRefused|NetworkUnreachable|HostUnreachable)$/.test(error.message);
 }
 
-function proxyAgent(proxy: NonNullable<ReturnType<typeof parseTelegramSocksProxyUrl>>, allowDirect: boolean): Agent {
+function proxyAgent(
+  proxy: NonNullable<ReturnType<typeof parseTelegramSocksProxyUrl>>,
+  allowDirect: boolean,
+  connections?: number
+): Agent {
   const socks = socksConnector({ type: 5, ...proxy }, { timeout: allowDirect ? 3_000 : 30_000 });
   const upgrade = buildConnector({ timeout: 30_000 });
   const direct = buildConnector({
-    timeout: 2_400, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1_200,
+    timeout: 1_000, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 500,
   });
   return new Agent({
+    connections,
     // Undici can only write the HTTP request after this callback returns a socket.
     // Never retry a fetch: a timed-out POST may already have been delivered.
     connect(options, callback) {
@@ -110,7 +116,7 @@ function proxyAgent(proxy: NonNullable<ReturnType<typeof parseTelegramSocksProxy
               callback(err, null);
             });
           };
-          return dial(2);
+          return dial(MAX_DIRECT_ATTEMPTS - 1);
         }
         // SocksClientError.options contains the proxy credentials.
         console.warn('[telegram-api-fetch] SOCKS connection failed', unavailable ? 'unreachable' : 'handshake or timeout');
@@ -120,7 +126,11 @@ function proxyAgent(proxy: NonNullable<ReturnType<typeof parseTelegramSocksProxy
   });
 }
 
-function getTelegramApiDispatcher(): Dispatcher {
+function getTelegramApiDispatcher(polling: boolean): Dispatcher {
+  // An immediate next poll can arrive before the pool marks its last socket idle.
+  // Queue it on the same connection without blocking sendMessage or other API calls.
+  const agents = polling ? pollingAgents : apiAgents;
+  const connections = polling ? 1 : undefined;
   const raw =
     process.env.TELEGRAM_SOCKS_PROXY_URL?.trim() ||
     process.env.TELEGRAM_PROXY_SOCKS_URL?.trim() ||
@@ -132,22 +142,19 @@ function getTelegramApiDispatcher(): Dispatcher {
       throw new Error('Invalid SOCKS proxy configuration');
     }
     if (process.env.TELEGRAM_SOCKS_DIRECT_FALLBACK === '1') {
-      fallbackDispatcherCached ??= proxyAgent(parsed, true);
-      return fallbackDispatcherCached;
+      agents.fallback ??= proxyAgent(parsed, true, connections);
+      return agents.fallback;
     }
-    socksDispatcherCached ??= proxyAgent(parsed, false);
-    return socksDispatcherCached;
+    agents.socks ??= proxyAgent(parsed, false, connections);
+    return agents.socks;
   }
 
-  if (!defaultAgentCached) {
-    defaultAgentCached = new Agent({
-      connect: {
-        timeout: 30_000,
-      },
-      autoSelectFamily: true,
-    });
-  }
-  return defaultAgentCached;
+  agents.direct ??= new Agent({
+    connections,
+    connect: { timeout: 30_000 },
+    autoSelectFamily: true,
+  });
+  return agents.direct;
 }
 
 function resolveRequestUrl(input: RequestInfo | URL): string {
@@ -167,17 +174,20 @@ export async function telegramApiFetch(
   init?: RequestInit
 ): Promise<Response> {
   const urlStr = resolveRequestUrl(input);
-  if (!URL.canParse(urlStr) || new URL(urlStr).origin !== `https://${TELEGRAM_API_HOST}`) {
+  const url = URL.canParse(urlStr) ? new URL(urlStr) : null;
+  if (url?.origin !== `https://${TELEGRAM_API_HOST}`) {
     return fetch(input, init);
   }
   try {
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    const polling = method.toUpperCase() === 'GET' && /^\/bot[^/]+\/getUpdates$/.test(url.pathname);
     // Next's tracing wrapper records the complete URL (including /bot<TOKEN>/)
     // and can drop dispatcher for Request inputs. Node bots use plain fetch.
     const send = (fetch as typeof fetch & { _nextOriginalFetch?: typeof fetch })._nextOriginalFetch ?? fetch;
     return await send(input, {
       ...init,
       redirect: 'error',
-      dispatcher: getTelegramApiDispatcher(),
+      dispatcher: getTelegramApiDispatcher(polling),
     } as RequestInit & { dispatcher: Dispatcher });
   } catch (error) {
     // Callers may log this exception. Never forward a raw URL, proxy settings or cause.
