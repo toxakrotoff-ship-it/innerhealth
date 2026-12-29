@@ -1,6 +1,6 @@
-import { deliveryReasons } from '@/lib/cart-activity'
 'use client'
 
+import { deliveryReasons } from '@/lib/cart-activity'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
