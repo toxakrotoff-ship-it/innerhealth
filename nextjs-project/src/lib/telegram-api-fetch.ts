@@ -1,5 +1,6 @@
 import { Agent, buildConnector } from 'undici';
 import type { Dispatcher } from 'undici';
+import type { Socket } from 'node:net';
 import { socksConnector } from 'fetch-socks';
 
 export const TELEGRAM_API_HOST = 'api.telegram.org';
@@ -67,6 +68,44 @@ type Agents = { socks?: Agent; fallback?: Agent; direct?: Agent };
 const apiAgents: Agents = {};
 const pollingAgents: Agents = {};
 const MAX_DIRECT_ATTEMPTS = 7;
+const POLLING_PROXY_RECHECK_MS = 120_000;
+
+// Never log the raw SocksClientError, which carries the proxy URL and credentials.
+function safeProxyReason(error: Error): string {
+  return error.message.match(/\b(ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|ETIMEDOUT)\b/)?.[1]
+    ?? (error.message === 'Proxy connection timed out' ? 'ETIMEDOUT' : 'connection failed');
+}
+
+// A healthy keep-alive connection can carry getUpdates indefinitely. Probe only
+// while that particular direct socket is alive, without sending a second poll.
+function watchPollingFallback(agent: Agent, direct: Socket, socks: buildConnector.connector) {
+  const active = () => !direct.destroyed && pollingAgents.fallback === agent;
+  let reported = false;
+  function probe() {
+    if (!active()) return;
+    socks({
+      hostname: TELEGRAM_API_HOST, servername: TELEGRAM_API_HOST, protocol: 'https:', port: '443',
+    }, (error, socket) => {
+      // With https: fetch-socks completes certificate verification before success.
+      socket?.destroy();
+      if (!active()) return;
+      if (error) {
+        if (!reported) {
+          console.info('[telegram-api-fetch] SOCKS probe failed, keeping direct polling', safeProxyReason(error));
+          reported = true;
+        }
+        timer = setTimeout(probe, POLLING_PROXY_RECHECK_MS).unref();
+        return;
+      }
+      pollingAgents.fallback = undefined;
+      console.info('[telegram-api-fetch] SOCKS probe passed, retiring direct polling connection');
+      // close() drains any active response. The next poll opens a fresh tunnel.
+      void agent.close().catch(() => console.warn('[telegram-api-fetch] Failed to drain polling agent'));
+    });
+  }
+  let timer = setTimeout(probe, POLLING_PROXY_RECHECK_MS).unref();
+  direct.once('close', () => clearTimeout(timer));
+}
 
 function proxyUnavailable(error: Error): boolean {
   // socks wraps the original network error and preserves its message, not its code.
@@ -79,15 +118,15 @@ function proxyUnavailable(error: Error): boolean {
 function proxyAgent(
   proxy: NonNullable<ReturnType<typeof parseTelegramSocksProxyUrl>>,
   allowDirect: boolean,
-  connections?: number
+  polling: boolean
 ): Agent {
   const socks = socksConnector({ type: 5, ...proxy }, { timeout: allowDirect ? 3_000 : 30_000 });
   const upgrade = buildConnector({ timeout: 30_000 });
   const direct = buildConnector({
     timeout: 1_000, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 500,
   });
-  return new Agent({
-    connections,
+  const agent = new Agent({
+    connections: polling ? 1 : undefined,
     // Undici can only write the HTTP request after this callback returns a socket.
     // Never retry a fetch: a timed-out POST may already have been delivered.
     connect(options, callback) {
@@ -98,17 +137,28 @@ function proxyAgent(
       const tunnel = canFallback ? { ...options, protocol: 'tcp:', port: '443' } : options;
       socks(tunnel, (error, socket) => {
         if (!error) {
-          if (canFallback) return upgrade({ ...options, httpSocket: socket }, callback);
+          if (canFallback) return upgrade({ ...options, httpSocket: socket }, (err, secure) => {
+            if (err) return callback(err, null);
+            if (polling) console.info('[telegram-api-fetch] polling TLS via SOCKS');
+            callback(null, secure);
+          });
+          if (polling) console.info('[telegram-api-fetch] polling TLS via SOCKS');
           return callback(null, socket);
         }
         const unavailable = proxyUnavailable(error);
         if (canFallback && unavailable) {
-          console.warn('[telegram-api-fetch] SOCKS unavailable before send, trying direct HTTPS');
+          console.warn('[telegram-api-fetch] SOCKS unavailable before send, trying direct HTTPS', safeProxyReason(error));
           // A failed dial hasn't handed the socket to HTTP. Bound retries to the
           // connect phase, well within the caller's request timeout.
           const dial = (remaining: number): void => {
             direct(options, (err, connected) => {
-              if (!err) return callback(null, connected);
+              if (!err) {
+                if (polling) {
+                  console.info('[telegram-api-fetch] polling TLS via direct fallback');
+                  watchPollingFallback(agent, connected, socks);
+                }
+                return callback(null, connected);
+              }
               const code = (err as NodeJS.ErrnoException).code;
               if (remaining && (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT')) {
                 return dial(remaining - 1);
@@ -124,6 +174,7 @@ function proxyAgent(
       });
     },
   });
+  return agent;
 }
 
 function getTelegramApiDispatcher(polling: boolean): Dispatcher {
@@ -142,10 +193,10 @@ function getTelegramApiDispatcher(polling: boolean): Dispatcher {
       throw new Error('Invalid SOCKS proxy configuration');
     }
     if (process.env.TELEGRAM_SOCKS_DIRECT_FALLBACK === '1') {
-      agents.fallback ??= proxyAgent(parsed, true, connections);
+      agents.fallback ??= proxyAgent(parsed, true, polling);
       return agents.fallback;
     }
-    agents.socks ??= proxyAgent(parsed, false, connections);
+    agents.socks ??= proxyAgent(parsed, false, polling);
     return agents.socks;
   }
 

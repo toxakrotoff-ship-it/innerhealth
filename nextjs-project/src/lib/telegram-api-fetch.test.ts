@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { Socket } from 'node:net';
 import type { buildConnector } from 'undici';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
@@ -15,6 +16,7 @@ const { socks, direct, upgrade, configureSocks, configureDirect } = vi.hoisted((
 vi.mock('fetch-socks', () => ({ socksConnector: configureSocks.mockReturnValue(socks) }));
 vi.mock('undici', () => ({
   Agent: class {
+    close = vi.fn().mockResolvedValue(undefined);
     constructor(readonly options: { connect: buildConnector.connector }) {}
   },
   buildConnector: (opts: { autoSelectFamily?: boolean }) => {
@@ -63,12 +65,14 @@ describe('Telegram transport', () => {
   const request = vi.fn<typeof fetch>();
   const options = { hostname: 'api.telegram.org', protocol: 'https:', port: '443' };
   const respond = vi.fn(() => new Response('ok'));
+  const sockets: Socket[] = [];
 
   beforeEach(() => {
     vi.stubEnv('TELEGRAM_SOCKS_PROXY_URL', 'socks5://user:fake_password@example.test:1080');
     vi.stubEnv('TELEGRAM_SOCKS_DIRECT_FALLBACK', '1');
     vi.stubGlobal('fetch', request);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
     socks.mockImplementation((_opts, done) => done(new Error('connect ECONNREFUSED 192.0.2.1:1080'), null));
     direct.mockImplementation((_opts, done) => done(null, new Socket()));
     upgrade.mockImplementation((opts, done) => done(null, opts.httpSocket!));
@@ -76,13 +80,15 @@ describe('Telegram transport', () => {
       const agent = (init as { dispatcher: { options: { connect: buildConnector.connector } } }).dispatcher;
       agent.options.connect(options, (error, socket) => {
         if (error) return reject(error);
-        socket.destroy();
+        sockets.push(socket);
         resolve(respond());
       });
     }));
   });
 
   afterEach(() => {
+    for (const socket of sockets.splice(0)) socket.destroy();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -157,7 +163,109 @@ describe('Telegram transport', () => {
     expect(socks).toHaveBeenCalledOnce();
     expect(direct).toHaveBeenCalledExactlyOnceWith(options, expect.any(Function));
     expect(respond).toHaveBeenCalledOnce();
-    expect(console.warn).toHaveBeenCalledExactlyOnceWith('[telegram-api-fetch] SOCKS unavailable before send, trying direct HTTPS');
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      '[telegram-api-fetch] SOCKS unavailable before send, trying direct HTTPS', 'ECONNREFUSED'
+    );
+  });
+
+  describe('polling proxy recovery', () => {
+    const poll = url.replace('sendMessage', 'getUpdates?offset=11&timeout=30');
+    const dispatcher = (index: number) =>
+      (request.mock.calls[index][1] as { dispatcher: { close: () => Promise<void> } }).dispatcher;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    it('reports the first failed probe once without exposing proxy credentials', async () => {
+      await telegramApiFetch(poll);
+      vi.mocked(console.info).mockClear();
+      socks.mockImplementation((_opts, done) => done(new Error('Socks5 authentication failed fake_password'), null));
+      vi.advanceTimersByTime(360_000);
+      expect(socks).toHaveBeenCalledTimes(4);
+      expect(console.info).toHaveBeenCalledExactlyOnceWith(
+        '[telegram-api-fetch] SOCKS probe failed, keeping direct polling', 'connection failed'
+      );
+      expect(request).toHaveBeenCalledOnce();
+      expect(dispatcher(0).close).not.toHaveBeenCalled();
+    });
+
+    it('drains direct polling only after a successful TLS probe and uses a fresh agent on the next poll', async () => {
+      await telegramApiFetch(poll);
+      const first = dispatcher(0);
+      vi.advanceTimersByTime(119_999);
+      expect(socks).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1);
+      expect(socks).toHaveBeenNthCalledWith(2, { ...options, servername: options.hostname }, expect.any(Function));
+      expect(first.close).not.toHaveBeenCalled();
+      expect(sockets[0].destroyed).toBe(false);
+
+      const probe = new Socket();
+      socks.mockImplementationOnce((_opts, done) => done(null, probe));
+      vi.advanceTimersByTime(120_000);
+      expect(probe.destroyed).toBe(true);
+      expect(first.close).toHaveBeenCalledOnce();
+      expect(sockets[0].destroyed).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(request).toHaveBeenCalledOnce();
+      expect(respond).toHaveBeenCalledOnce();
+
+      socks.mockImplementationOnce((_opts, done) => done(null, new Socket()));
+      await telegramApiFetch(poll);
+      expect(dispatcher(1)).not.toBe(first);
+      expect(upgrade).toHaveBeenCalledOnce();
+      expect(direct).toHaveBeenCalledOnce();
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['POST fallback', 'healthy SOCKS poll'])('schedules no probes for %s', async mode => {
+      if (mode === 'POST fallback') {
+        await telegramApiFetch(url, post);
+      } else {
+        socks.mockImplementationOnce((_opts, done) => done(null, new Socket()));
+        await telegramApiFetch(poll);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(360_000);
+      expect(request).toHaveBeenCalledOnce();
+      expect(socks).toHaveBeenCalledOnce();
+      expect(dispatcher(0).close).not.toHaveBeenCalled();
+    });
+
+    async function closeDirect() {
+      const closed = once(sockets[0], 'close');
+      sockets[0].destroy();
+      await closed;
+    }
+
+    it('cancels the scheduled probe when the direct socket closes', async () => {
+      await telegramApiFetch(poll);
+      expect(vi.getTimerCount()).toBe(1);
+      await closeDirect();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(120_000);
+      expect(socks).toHaveBeenCalledOnce();
+      expect(dispatcher(0).close).not.toHaveBeenCalled();
+    });
+
+    it.each(['success', 'failure'])('ignores a late probe %s after the direct socket closes', async outcome => {
+      await telegramApiFetch(poll);
+      socks.mockImplementationOnce(() => {});
+      vi.advanceTimersByTime(120_000);
+      const finish = socks.mock.calls[1][1];
+      await closeDirect();
+      if (outcome === 'success') {
+        const probe = new Socket();
+        finish(null, probe);
+        expect(probe.destroyed).toBe(true);
+      } else {
+        finish(new Error('Proxy connection timed out'), null);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+      expect(dispatcher(0).close).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledOnce();
+    });
   });
 
   it.each([['0', 30_000], ['1', 3_000]] as const)('uses the correct SOCKS timeout with opt-in %s', async (flag, timeout) => {
@@ -185,6 +293,9 @@ describe('Telegram transport', () => {
       expect(direct).toHaveBeenCalledOnce();
       expect(request).toHaveBeenCalledOnce();
       expect(respond).toHaveBeenCalledOnce();
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+        '[telegram-api-fetch] SOCKS unavailable before send, trying direct HTTPS', 'ETIMEDOUT'
+      );
     }
   );
 
