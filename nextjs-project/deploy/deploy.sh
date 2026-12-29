@@ -3,7 +3,8 @@
 # Usage: from repo root (nextjs-project): ./deploy/deploy.sh
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+DEPLOY_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DEPLOY_DIR/.."
 
 log() {
   echo "[$(date -Is)] $*"
@@ -14,7 +15,7 @@ docker_compose() {
 }
 
 # shellcheck source=ops/disk-guard.sh
-source "$(dirname "$0")/ops/disk-guard.sh"
+source "$DEPLOY_DIR/ops/disk-guard.sh"
 acquire_docker_ops_lock
 
 # TARGET_FREE_MB — порог предупреждения (6 ГБ). ABSOLUTE_MIN_FREE_MB — жёсткий минимум для сборки.
@@ -131,9 +132,12 @@ fi
 log "Building app image..."
 docker_compose build "${BUILD_ARGS[@]}" app
 log "Building migrator image..."
+require_free_disk_mb 1536 "${TARGET_FREE_MB}"
 docker_compose build "${BUILD_ARGS[@]}" migrator
 log "Building bot image..."
+require_free_disk_mb 1536 "${TARGET_FREE_MB}"
 docker_compose build "${BUILD_ARGS[@]}" telegram-bot
+require_free_disk_mb 1024 "${TARGET_FREE_MB}"
 docker_compose up -d db
 
 log "Waiting for database to be healthy..."
@@ -153,6 +157,7 @@ sleep 5
 docker_compose ps
 
 ensure_vps_safeguards
+finish_docker_deploy
 
 log "Done. App: http://$(hostname -I 2>/dev/null | awk '{print $1}'):80 (or your domain)"
 log "Set RUN_MIGRATE=1 in .env if you want migrations to run on every container start (optional)."

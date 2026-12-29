@@ -42,7 +42,7 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 ```cron
 # Inner Health VPS safeguards (managed by install-vps-safeguards.sh) # innerhealth-ops
 2,17,32,47 * * * * /opt/innerhealth/ops/prune-docker-build-cache.sh --if-needed # innerhealth-ops
-30 3 * * * /opt/innerhealth/ops/docker-maintenance.sh # innerhealth-ops
+30 3 * * * /opt/innerhealth/ops/docker-maintenance.sh --scheduled # innerhealth-ops
 */5 * * * * SITE_URL="…" INFRA_ALERT_TOKEN="…" /opt/innerhealth/ops/vps-monitor.sh # innerhealth-ops
 * * * * * SITE_URL="…" YOOKASSA_POLL_TOKEN="…" /opt/innerhealth/ops/yookassa-poll.sh # innerhealth-ops
 */5 * * * * SITE_URL="…" CHECKOUT_ABANDON_SCAN_TOKEN="…" /opt/innerhealth/ops/checkout-abandon-scan.sh # innerhealth-ops
@@ -92,8 +92,8 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 неиспользуемый кэш сборок командой `docker builder prune --all --force`.
 Образы с тегами отката, контейнеры и тома сохраняются. Если кэш пуст, сборка
 активна или общий файл блокировки занят, скрипт пропускает этот запуск.
-Порог предупреждения монитора остаётся 80%. Если после очистки он по-прежнему
-превышен, проверьте другие источники расхода диска.
+Монитор предупреждает при заполнении от 80% или остатке менее 6 ГиБ.
+При заполнении от 90% он отправляет одно критическое уведомление.
 
 Проверка без удаления — `sudo /opt/innerhealth/ops/prune-docker-build-cache.sh --dry-run`.
 Ручной запуск без аргументов игнорирует только порог заполнения. Логи доступны
@@ -101,8 +101,11 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 
 ### Ежедневная очистка и две резервные копии
 
-В 03:30 по времени сервера (`Europe/Moscow` на production) существующий
-`docker-maintenance.sh` выполняет очистку и создаёт резервную копию БД:
+В 03:30 по времени сервера (`Europe/Moscow` на production)
+`docker-maintenance.sh --scheduled` выполняет очистку и создаёт резервную копию БД.
+Если идёт деплой, задача ждёт освобождения общей блокировки и запускается сразу после него.
+Одновременно ждать или выполнять ночную задачу может только один процесс.
+Ручной запуск при занятой блокировке по-прежнему завершается без очистки.
 
 - Для `nextjs-project-app`, `nextjs-project-bot` и `nextjs-project-migrator` сохраняет текущие образы и два
   последних различных образа для отката каждого сервиса, упорядоченных по времени
@@ -125,9 +128,17 @@ SKIP_VPS_SAFEGUARDS=1 ./deploy/deploy-quick.sh
 создаётся по ID `nextjs-project-migrator:latest` даже без контейнера. Деплой,
 ночное обслуживание и очистка кэша используют общий `flock` на
 `/opt/innerhealth/.docker-ops.lock`. Деплой при занятой блокировке просит повторить
-запуск позже. Во время деплоя очистка не запускается. При нехватке места ниже
-минимума деплой останавливается до сборки. Для точечного выпуска удерживайте
-ту же блокировку от начала обновления до проверки запущенного приложения.
+запуск позже. Свободное место проверяется перед каждой сборкой и до запуска миграций.
+Боты собираются через отдельную стадию `bot-builder` без сборки Next.js. В миграторе
+Prisma CLI и движок миграций устанавливаются до копирования схемы и миграций.
+
+После запуска сервисов оба сценария вызывают `finish_docker_deploy` под той же
+блокировкой. Проверка ждёт семь работающих сервисов и ответ корзины из контейнера
+nginx. Только после её успеха запускается `docker-retention.py images` по правилам
+выше. Бэкапы, тома, кэш сборки и ПВЗ в этом шаге не затрагиваются. При точечной
+выкладке подключите `deploy/ops/disk-guard.sh`, вызовите `acquire_docker_ops_lock`
+и `save_docker_rollback_images` до первой сборки, затем `finish_docker_deploy`
+в той же оболочке после успешной проверки релиза.
 
 После резервного копирования `pvz-retention.py` проверяет публикации СДЭК и Ozon
 обеих витрин. В `public/uploads` очистка затрагивает только файлы версий
@@ -166,9 +177,12 @@ sudo /opt/innerhealth/ops/docker-maintenance.sh --dry-run
 `vps-monitor.sh`:
 
 - `DISK_WARN` (default 80) / `DISK_CRIT` (default 90)
+- `DISK_FREE_WARN_MIB` (по умолчанию 6144 МиБ, предупреждение строго ниже этого значения)
 - `MEM_WARN` (default 80) / `MEM_CRIT` (default 90)
 - `DEDUPE_SECONDS` (default 1800 = 30 минут)
 
+Проверка текущих порогов без отправки уведомлений и записи состояния доступна
+через `/opt/innerhealth/ops/vps-monitor.sh --dry-run`.
 Монитор сохраняет время успешной отправки в `/var/lib/innerhealth/infra-alerts.state`.
 Cron запускает его от root; каталог и файл создаются до первой отправки.
 Если состояние недоступно для записи, запуск завершается без отправки уведомлений.

@@ -99,10 +99,13 @@ log "Building app image..."
 docker_compose build "${BUILD_ARGS[@]}" app
 
 log "Building migrator image..."
+require_free_disk_mb 1536 "${TARGET_FREE_MB}"
 docker_compose build "${BUILD_ARGS[@]}" migrator
 
 log "Building bot image..."
+require_free_disk_mb 1536 "${TARGET_FREE_MB}"
 docker_compose build "${BUILD_ARGS[@]}" telegram-bot
+require_free_disk_mb 1024 "${TARGET_FREE_MB}"
 
 log "Migration status (before deploy)..."
 docker_compose run --rm migrator npx prisma migrate status || true
@@ -125,5 +128,6 @@ docker_compose up -d --force-recreate nginx
 
 ensure_vps_safeguards
 
-log "Done."
 docker_compose ps
+finish_docker_deploy
+log "Done."

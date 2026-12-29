@@ -1,0 +1,13 @@
+{
+  "name": "innerhealth-bot-build",
+  "private": true,
+  "scripts": {
+    "build:bot": "node scripts/build-bot.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
+  },
+  "engines": {
+    "node": "^24.23.0 || >=26.0.0"
+  }
+}

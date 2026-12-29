@@ -1,5 +1,3 @@
-## syntax=docker/dockerfile:1.7
-
 FROM node:24.23.0-alpine AS build-base
 
 RUN apk add --no-cache libc6-compat python3 make g++
@@ -29,7 +27,20 @@ ENV NEXT_PUBLIC_YANDEX_MAPS_API_KEY=$NEXT_PUBLIC_YANDEX_MAPS_API_KEY
 ARG NEXT_PUBLIC_CDN_URL
 ENV NEXT_PUBLIC_CDN_URL=$NEXT_PUBLIC_CDN_URL
 RUN npm run build
-RUN npm run build:bot
+
+# Bundle the two workers without installing Next.js or building the website.
+# build-bot.mjs leaves third-party modules external; bot-deps provides them.
+FROM runtime-base AS bot-builder
+
+WORKDIR /app
+COPY deploy/runtime/bot-build.package.json ./package.json
+COPY deploy/runtime/bot-build.package-lock.json ./package-lock.json
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
+COPY tsconfig.json ./
+COPY scripts/build-bot.mjs scripts/telegram-bot.ts scripts/max-bot.ts ./scripts/
+COPY src/bot ./src/bot
+COPY src/lib ./src/lib
+RUN --network=none npm run build:bot
 
 # --- One-off ops scripts (backfills/migrations under scripts/*.ts) ---
 # Reuses the builder stage's full source + devDependencies (ts-node included),
@@ -53,25 +64,39 @@ ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts \
   && npx prisma generate
 
-FROM build-base AS migrator-deps
+FROM runtime-base AS prisma-base
+
+RUN apk add --no-cache openssl
+
+FROM prisma-base AS migrator-deps
 
 WORKDIR /app
 
 COPY deploy/runtime/migrator.package.json ./package.json
 COPY deploy/runtime/migrator.package-lock.json ./package-lock.json
-COPY prisma ./prisma
-COPY prisma.config.ts ./
-ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts
+# Prisma CLI fetches the native schema engine on first use. Include it even
+# when install scripts are disabled, so deploy/status can run offline.
+ENV CHECKPOINT_DISABLE=1
+RUN --mount=type=cache,target=/root/.npm --mount=type=cache,target=/root/.cache/prisma \
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+    && ./node_modules/.bin/prisma --version \
+    && test -x ./node_modules/@prisma/engines/schema-engine-*
 
 FROM migrator-deps AS migrator
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV npm_config_offline=true
+
+COPY prisma.config.ts ./
+COPY prisma/schema.prisma ./prisma/schema.prisma
+COPY prisma/migrations ./prisma/migrations
+RUN --network=none DATABASE_URL="postgresql://build:build@localhost:5432/build" \
+    ./node_modules/.bin/prisma validate
 
 CMD ["npx", "prisma", "migrate", "deploy"]
 
-FROM build-base AS bot-deps
+FROM prisma-base AS bot-deps
 
 WORKDIR /app
 
@@ -138,7 +163,7 @@ COPY --from=bot-deps --chown=nextjs:nodejs /app/package.json ./package.json
 COPY --from=bot-deps --chown=nextjs:nodejs /app/prisma ./prisma
 COPY --from=bot-deps --chown=nextjs:nodejs /app/prisma.config.ts ./
 COPY --from=bot-deps --chown=nextjs:nodejs /app/node_modules ./node_modules
-COPY --from=builder --chown=nextjs:nodejs /app/dist-bot ./dist-bot
+COPY --from=bot-builder --chown=nextjs:nodejs /app/dist-bot ./dist-bot
 
 USER nextjs
 

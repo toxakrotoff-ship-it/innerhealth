@@ -14,10 +14,42 @@ acquire_docker_ops_lock() {
     log "ERROR: another deploy or Docker maintenance is running; retry after it finishes."
     exit 1
   fi
+  DOCKER_OPS_LOCK_HELD=1
 }
 
 save_docker_rollback_images() {
   python3 "${DOCKER_OPS_DIR}/docker-retention.py" snapshot
+}
+
+deployment_services_ready() {
+  local running service
+  running="$(docker compose ps --status running --services)" || return 1
+  for service in app db nginx telegram-bot telegram-bot-sprint max-bot max-bot-sprint; do
+    grep -Fxq "$service" <<<"$running" || return 1
+  done
+  # Use the internal network so a proxy or a cached response cannot mask a failed app.
+  docker compose exec -T nginx wget -q -T 4 -O /dev/null \
+    --header='Host: innerhealth.ru' http://app:3000/cart </dev/null
+}
+
+finish_docker_deploy() {
+  # The release and its final rotation share one lock. No cleanup on an error path.
+  if [[ ${DOCKER_OPS_LOCK_HELD:-0} != 1 ]] || ! flock -n 9; then
+    log "ERROR: missing deploy lock, skipping image rotation."
+    return 1
+  fi
+  local attempt
+  for attempt in {1..15}; do
+    if deployment_services_ready; then
+      log "Deployment healthy. Rotating older project images."
+      python3 "${DOCKER_OPS_DIR}/docker-retention.py" images || return 1
+      log "Free disk after image rotation: $(docker_disk_free_mb) MiB."
+      return 0
+    fi
+    sleep 2
+  done
+  log "ERROR: deployment health check failed, keeping all images."
+  return 1
 }
 
 docker_disk_free_mb() {

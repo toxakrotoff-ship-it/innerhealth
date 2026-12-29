@@ -105,13 +105,57 @@ esac
         self.assertEqual(len(self.check_guard(CACHE="unknown", status=1)), 1)
         self.assertEqual(self.check_guard(PRUNE_STATUS="42", status=42)[-1], "builder prune --all --force")
 
-    def test_deploys_keep_rollback_without_cleanup(self):
+    def test_deploys_rotate_only_after_successful_restart(self):
         for script in ("deploy.sh", "deploy-quick.sh"):
             text = (OPS.parent / script).read_text()
             self.assertLess(text.index("acquire_docker_ops_lock"), text.index("git fetch"))
             self.assertLess(text.index("save_docker_rollback_images"), text.index("docker_compose build"))
-            self.assertIn("require_free_disk_mb", text)
+            self.assertGreaterEqual(text.count("require_free_disk_mb"), 4)
+            self.assertEqual(text.count("finish_docker_deploy"), 1)
+            self.assertGreater(text.index("finish_docker_deploy"), text.rindex("docker_compose ps"))
             self.assertNotRegex(text, r"cleanup_docker|docker (builder|image|system|buildx) (rm|prune)")
+
+    def finish_release(self, status=0, acquire=True, **variables):
+        self.stub("sleep", ":")
+        self.stub("docker", """
+case "$*" in
+  "compose ps --status running --services")
+    echo "app db nginx telegram-bot telegram-bot-sprint max-bot ${LAST_SERVICE-max-bot-sprint}" | tr ' ' '\\n' ;;
+  "compose exec -T nginx wget "*"/cart")
+    echo probe >> "$CALLS"
+    exit "${WGET_STATUS:-0}" ;;
+  *) exit 97 ;;
+esac
+""")
+        self.stub("python3", """
+case "$*" in
+  *"/docker-retention.py images")
+    if bash -c 'log(){ :; }; source "$GUARD"; acquire_docker_ops_lock'; then
+      echo "lost deploy lock" >&2
+      exit 92
+    fi
+    echo rotate >> "$CALLS"
+    exit "${RETENTION_STATUS:-0}" ;;
+  *) exit 98 ;;
+esac
+""")
+        self.calls.write_text("")
+        script = 'set -eu; log(){ :; }; source "$GUARD"; '
+        if acquire:
+            script += "acquire_docker_ops_lock; "
+        result = subprocess.run(["bash", "-c", script + "finish_docker_deploy"],
+                                env={**self.env, **variables}, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return self.calls.read_text().splitlines()
+
+    def test_rotation_requires_lock_all_services_and_cart(self):
+        self.assertEqual(self.finish_release(acquire=False, status=1), [])
+        self.assertEqual(self.finish_release(LAST_SERVICE="", status=1), [])
+        self.assertEqual(self.finish_release(WGET_STATUS="1", status=1), ["probe"] * 15)
+
+    def test_rotation_is_scoped_locked_and_propagates_failure(self):
+        self.assertEqual(self.finish_release(), ["probe", "rotate"])
+        self.assertEqual(self.finish_release(RETENTION_STATUS="2", status=1), ["probe", "rotate"])
 
     def test_schedule_avoids_nightly_job(self):
         installer = (OPS / "install-vps-safeguards.sh").read_text()

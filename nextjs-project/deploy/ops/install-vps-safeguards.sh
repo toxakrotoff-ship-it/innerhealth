@@ -192,7 +192,7 @@ crontab -l 2>/dev/null | grep -vF "${CRON_MARKER}" >"${CRON_TEMP}" || true
 cat >>"${CRON_TEMP}" <<EOF
 # Inner Health VPS safeguards (managed by install-vps-safeguards.sh) ${CRON_MARKER}
 2,17,32,47 * * * * ${TARGET_SCRIPTS_DIR}/prune-docker-build-cache.sh --if-needed ${CRON_MARKER}
-30 3 * * * ${TARGET_SCRIPTS_DIR}/docker-maintenance.sh ${CRON_MARKER}
+30 3 * * * ${TARGET_SCRIPTS_DIR}/docker-maintenance.sh --scheduled ${CRON_MARKER}
 */5 * * * * SITE_URL="${SITE_URL}" /bin/bash -c 'source "${CRON_CONFIG_DIR}/INFRA_ALERT_TOKEN.env" && exec "${TARGET_SCRIPTS_DIR}/vps-monitor.sh"' ${CRON_MARKER}
 * * * * * SITE_URL="${SITE_URL}" /bin/bash -c 'source "${CRON_CONFIG_DIR}/YOOKASSA_POLL_TOKEN.env" && exec "${TARGET_SCRIPTS_DIR}/yookassa-poll.sh"' ${CRON_MARKER}
 */5 * * * * SITE_URL="${SITE_URL}" /bin/bash -c 'source "${CRON_CONFIG_DIR}/CHECKOUT_ABANDON_SCAN_TOKEN.env" && exec "${TARGET_SCRIPTS_DIR}/checkout-abandon-scan.sh"' ${CRON_MARKER}
